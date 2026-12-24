@@ -1,0 +1,19 @@
+package com.krikbuzz.krikbuzz.repository;
+
+import com.krikbuzz.krikbuzz.entity.Ball;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.repository.Repository;
+
+public interface BallRepository extends Repository<Ball, Long> {
+    Ball save(Ball ball);
+
+    Optional<Ball> findById(Long id);
+
+    List<Ball> findByMatchIdAndSeqGreaterThanOrderBySeqAsc(Long matchId, long seq);
+
+    List<Ball> findByMatchIdAndSeqGreaterThanOrderBySeqAsc(Long matchId, long seq, Limit limit);
+
+    List<Ball> findByOverIdOrderBySequenceNumber(Long overId);
+}
