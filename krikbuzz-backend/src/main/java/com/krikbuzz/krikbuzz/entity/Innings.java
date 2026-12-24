@@ -22,6 +22,14 @@ public class Innings extends IdentityEntity {
 
     private Integer target;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    private Player striker;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    private Player nonStriker;
+
+    private boolean freeHit;
+
     private String status = "upcoming";
 
     private Instant startedAt;

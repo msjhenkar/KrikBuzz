@@ -1,0 +1,211 @@
+package com.krikbuzz.krikbuzz.controller;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {
+        "spring.flyway.user=${SPRING_DATASOURCE_USERNAME}",
+        "spring.flyway.password=${SPRING_DATASOURCE_PASSWORD}",
+        "spring.datasource.url=jdbc:postgresql://127.0.0.1:${KRIKBUZZ_AUTH_TEST_PORT}/postgres",
+        "spring.flyway.url=jdbc:postgresql://127.0.0.1:${KRIKBUZZ_AUTH_TEST_PORT}/postgres"
+})
+@EnabledIfEnvironmentVariable(named = "KRIKBUZZ_AUTH_TEST_PORT", matches = "[0-9]+")
+class ScoringPostgresIntegrationTest {
+
+    @Autowired JdbcTemplate db;
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setup(@Autowired WebApplicationContext context) {
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    }
+
+    @Autowired JsonMapper json;
+
+    private final String id = UUID.randomUUID().toString();
+    private final String admin = "/api/admin/matches/" + id;
+    private final String read = "/api/matches/" + id;
+    private long home, away, a, b, c, d, x, y, innings;
+
+    private long team(String code) {
+        return db.queryForObject("insert into teams(name,short_name) values (?,?) returning id",
+                Long.class, code, code + id.substring(0, 7));
+    }
+
+    private long player(long team, String name) {
+        long player = db.queryForObject("insert into players(name) values (?) returning id", Long.class, name);
+        db.update("insert into team_players(team_id, player_id) values (?,?)", team, player);
+        return player;
+    }
+
+    private void fixture(int overs) {
+        home = team("SC");
+        away = team("VS");
+        a = player(home, "Alpha");
+        b = player(home, "Beta");
+        c = player(home, "Gamma");
+        d = player(home, "Delta");
+        x = player(away, "Echo");
+        y = player(away, "Foxtrot");
+        Long match = db.queryForObject("""
+                insert into matches(public_id,home_team_id,away_team_id,status,overs_per_innings)
+                values (?,?,?,'live',?) returning id
+                """, Long.class, id, home, away, overs);
+        db.update("insert into match_runs(match_id,run_number,status) values (?,1,'live')", match);
+    }
+
+    private ResultActions start(long team, long striker, long partner) throws Exception {
+        return mvc.perform(post(admin + "/innings").with(user("admin").roles("ADMIN"))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                        "battingTeamId", team, "strikerId", striker, "nonStrikerId", partner))));
+    }
+
+    private void open(long team, long striker, long partner) throws Exception {
+        String result = start(team, striker, partner).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        var scores = json.readTree(result).get("innings");
+        innings = scores.get(scores.size() - 1).get("inningsId").asLong();
+    }
+
+    private ResultActions ball(int seq, long bowler, Object... fields) throws Exception {
+        var body = new java.util.HashMap<String, Object>();
+        body.put("expectedSeq", seq);
+        body.put("bowlerId", bowler);
+        for (int i = 0; i < fields.length; i += 2) body.put((String) fields[i], fields[i+1]);
+        return mvc.perform(post(admin + "/innings/" + innings + "/balls")
+                .with(user("admin").roles("ADMIN")).contentType(APPLICATION_JSON)
+                .content(json.writeValueAsString(body)));
+    }
+
+    private ResultActions score() throws Exception {
+        return mvc.perform(get(read + "/score").with(user("fan"))).andExpect(status().isOk());
+    }
+
+    @Test
+    void extrasFreeHitsWicketsRotationAndChase() throws Exception {
+        fixture(2);
+        open(home, a, b);
+        ball(0, x, "batRuns", 1).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.innings[0].strikerId").value((int) b));
+        ball(1, x, "wides", 2).andExpect(jsonPath("$.innings[0].strikerId").value((int) a));
+        ball(2, x, "noBalls", 1, "batRuns", 4).andExpect(jsonPath("$.innings[0].freeHit").value(true));
+        ball(3, x, "wides", 1).andExpect(jsonPath("$.innings[0].freeHit").value(true));
+        ball(4, x, "wicketType", "BOWLED", "dismissedPlayerId", a, "nextBatterId", c)
+                .andExpect(status().isBadRequest());
+        ball(4, x, "byes", 1).andExpect(jsonPath("$.innings[0].freeHit").value(false));
+        ball(5, x, "legByes", 1).andExpect(status().isCreated());
+        ball(6, x, "penaltyRuns", 5).andExpect(jsonPath("$.innings[0].strikerId").value((int) a));
+        ball(7, x, "wicketType", "CAUGHT", "dismissedPlayerId", a, "nextBatterId", c)
+                .andExpect(jsonPath("$.innings[0].strikerId").value((int) c));
+        ball(8, x).andExpect(jsonPath("$.innings[0].overs").value("1.0"))
+                .andExpect(jsonPath("$.innings[0].strikerId").value((int) b))
+                .andExpect(jsonPath("$.innings[0].runs").value(16));
+        assertThat(db.queryForObject("select status from overs where innings_id=? and over_number=1",
+                String.class, innings)).isEqualTo("COMPLETED");
+        ball(9, x).andExpect(status().isBadRequest());
+        ball(9, y, "wicketType", "RUN_OUT", "dismissedPlayerId", c, "nextBatterId", a)
+                .andExpect(status().isBadRequest());
+        ball(9, y, "wicketType", "RUN_OUT", "dismissedPlayerId", c, "nextBatterId", d)
+                .andExpect(jsonPath("$.innings[0].nonStrikerId").value((int) d));
+        ball(10, y, "wicketType", "LBW", "dismissedPlayerId", b)
+                .andExpect(jsonPath("$.innings[0].status").value("completed"));
+        start(home, a, b).andExpect(status().isBadRequest());
+        open(away, x, y);
+        score().andExpect(jsonPath("$.innings[1].target").value(17));
+        for (int i = 11; i < 14; i++) ball(i, a, "batRuns", 6).andExpect(status().isCreated());
+        score().andExpect(jsonPath("$.winnerTeamId").value((int) away))
+                .andExpect(jsonPath("$.status").value("completed")).andExpect(jsonPath("$.lastSeq").value(14));
+        ball(14, a).andExpect(status().isConflict());
+        mvc.perform(get(read + "/balls?after=9&limit=2").with(user("fan")))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].wicketType").value("RUN_OUT"))
+                .andExpect(jsonPath("$[1].wicketsAfter").value(3));
+    }
+
+    @Test
+    void rejectsInvalidOrUnauthorizedWritesAndPreservesSequence() throws Exception {
+        fixture(1);
+        mvc.perform(get(read + "/score")).andExpect(status().isUnauthorized());
+        mvc.perform(post(admin + "/innings").with(user("fan"))).andExpect(status().isForbidden());
+        mvc.perform(post(admin + "/innings/1/balls").with(user("fan"))).andExpect(status().isForbidden());
+        start(home, a, a).andExpect(status().isBadRequest());
+        start(home, a, x).andExpect(status().isBadRequest());
+        open(home, a, b);
+        start(home, a, b).andExpect(status().isConflict());
+        ball(0, x, "wides", 1, "noBalls", 1).andExpect(status().isBadRequest());
+        ball(0, x, "batRuns", -1).andExpect(status().isBadRequest());
+        ball(0, x, "wicketType", "BOWLED", "dismissedPlayerId", a).andExpect(status().isBadRequest());
+        ball(0, c).andExpect(status().isBadRequest());
+        score().andExpect(jsonPath("$.lastSeq").value(0));
+        ball(0, x).andExpect(status().isCreated());
+        ball(0, x).andExpect(status().isConflict());
+        ball(1, y).andExpect(status().isBadRequest());
+        mvc.perform(patch(admin + "/status").with(user("admin").roles("ADMIN"))
+                .contentType(APPLICATION_JSON).content("{\"status\":\"completed\"}")).andExpect(status().isConflict());
+        mvc.perform(patch(admin + "/status").with(user("admin").roles("ADMIN"))
+                .contentType(APPLICATION_JSON).content("{\"status\":\"abandoned\"}")).andExpect(status().isOk());
+        ball(1, x).andExpect(status().isConflict());
+        score().andExpect(jsonPath("$.innings[0].status").value("completed"));
+    }
+
+    @Test
+    void defendingSideWinsAndPartialOverCloses() throws Exception {
+        fixture(1);
+        open(home, a, b);
+        ball(0, x, "batRuns", 4).andExpect(status().isCreated());
+        for (int i = 1; i < 6; i++) ball(i, x).andExpect(status().isCreated());
+        open(away, x, y);
+        ball(6, a, "wides", 1, "wicketType", "STUMPED", "dismissedPlayerId", x)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.winnerTeamId").value((int) home))
+                .andExpect(jsonPath("$.innings[1].legalBalls").value(0));
+        assertThat(db.queryForObject("select status from overs where innings_id=? and over_number=1",
+                String.class, innings)).isEqualTo("COMPLETED");
+        mvc.perform(get(read).with(user("fan"))).andExpect(jsonPath("$.winnerTeamId").value((int) home));
+    }
+
+    @Test
+    void concurrentRetriesCountOnceAndOversCanEndInATie() throws Exception {
+        fixture(1);
+        open(home, a, b);
+        var barrier = new CyclicBarrier(2);
+        java.util.concurrent.Callable<Integer> submit = () -> {
+            barrier.await(5, TimeUnit.SECONDS);
+            return ball(0, x).andReturn().getResponse().getStatus();
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var one = pool.submit(submit);
+            var two = pool.submit(submit);
+            assertThat(java.util.List.of(one.get(15, TimeUnit.SECONDS), two.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+        for (int i = 1; i < 6; i++) ball(i, x).andExpect(status().isCreated());
+        open(away, x, y);
+        ball(6, a, "dismissedPlayerId", x, "wicketType", "BOWLED").andExpect(status().isCreated());
+        score().andExpect(jsonPath("$.status").value("completed"))
+                .andExpect(jsonPath("$.winnerTeamId").doesNotExist())
+                .andExpect(jsonPath("$.lastSeq").value(7));
+    }
+}

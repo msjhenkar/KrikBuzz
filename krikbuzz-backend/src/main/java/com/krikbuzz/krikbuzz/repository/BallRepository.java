@@ -9,6 +9,10 @@ import org.springframework.data.repository.Repository;
 public interface BallRepository extends Repository<Ball, Long> {
     Ball save(Ball ball);
 
+    Optional<Ball> findFirstByOver_Innings_IdOrderBySeqDesc(Long inningsId);
+
+    boolean existsByOver_Innings_IdAndDismissedPlayer_Id(Long inningsId, Long playerId);
+
     Optional<Ball> findById(Long id);
 
     List<Ball> findByMatchIdAndSeqGreaterThanOrderBySeqAsc(Long matchId, long seq);

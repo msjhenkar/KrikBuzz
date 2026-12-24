@@ -8,6 +8,7 @@ import com.krikbuzz.krikbuzz.entity.MatchRun;
 import com.krikbuzz.krikbuzz.entity.Team;
 import com.krikbuzz.krikbuzz.entity.Tournament;
 import com.krikbuzz.krikbuzz.repository.MatchRepository;
+import com.krikbuzz.krikbuzz.repository.InningsRepository;
 import com.krikbuzz.krikbuzz.repository.MatchRunRepository;
 import com.krikbuzz.krikbuzz.repository.TeamRepository;
 import com.krikbuzz.krikbuzz.repository.TournamentRepository;
@@ -32,6 +33,7 @@ import static org.springframework.http.HttpStatus.*;
 public class MatchService {
     private static final Set<String> STATUSES = Set.of("scheduled", "live", "completed", "abandoned");
     private final MatchRepository matches;
+    private final InningsRepository innings;
     private final MatchRunRepository runs;
     private final TeamRepository teams;
     private final TournamentRepository tournaments;
@@ -136,7 +138,18 @@ public class MatchService {
             }
             run.setStartedAt(Instant.now());
         } else {
+            if ("completed".equals(next) && innings.existsByMatchRunIdAndStrikerIsNotNull(run.getId())) {
+                throw new ResponseStatusException(CONFLICT, "The scoring engine determines the match result");
+            }
             run.setEndedAt(Instant.now());
+            if ("abandoned".equals(next)) {
+                innings.findByMatchRunIdOrderByInningsNumber(run.getId()).stream()
+                        .filter(i -> "live".equals(i.getStatus()))
+                        .forEach(i -> {
+                            i.setStatus("completed");
+                            i.setEndedAt(run.getEndedAt());
+                        });
+            }
         }
         if (winnerId != null) {
             run.setWinnerTeam(winnerId.equals(ids.get(0)) ? match.getHomeTeam() : match.getAwayTeam());
