@@ -46,8 +46,8 @@ try {
         $previous[$name] = [Environment]::GetEnvironmentVariable($name)
         [Environment]::SetEnvironmentVariable($name, $settings[$name])
     }
-    & .\mvnw.cmd -B -ntp '-Dtest=AuthPostgresIntegrationTest,SecurityConfigTest,SecurityTest,AuthDtoTest' test
-    if ($LASTEXITCODE) { throw 'Authentication tests failed' }
+    & .\mvnw.cmd -B -ntp '-Dtest=*PostgresIntegrationTest,SecurityConfigTest,SecurityTest,*DtoTest' test
+    if ($LASTEXITCODE) { throw 'PostgreSQL, security or DTO tests failed' }
 } finally {
     foreach ($name in $previous.Keys) {
         [Environment]::SetEnvironmentVariable($name, $previous[$name])
