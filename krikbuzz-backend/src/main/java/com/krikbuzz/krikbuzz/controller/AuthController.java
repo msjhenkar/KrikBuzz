@@ -7,7 +7,6 @@ import com.krikbuzz.krikbuzz.dto.auth.UserResponse;
 import com.krikbuzz.krikbuzz.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController

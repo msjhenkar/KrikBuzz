@@ -2,6 +2,7 @@ package com.krikbuzz.krikbuzz.security;
 
 import com.krikbuzz.krikbuzz.controller.AuthController;
 import com.krikbuzz.krikbuzz.controller.HealthController;
+import com.krikbuzz.krikbuzz.exception.GlobalExceptionHandler;
 import com.krikbuzz.krikbuzz.repository.UserRepository;
 import com.krikbuzz.krikbuzz.service.AuthService;
 import java.util.Optional;
@@ -42,7 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SecurityConfigTest {
     @Configuration
     @EnableWebMvc
-    @Import({SecurityConfig.class, SecurityBeans.class, JwtService.class, AuthService.class, AuthController.class, HealthController.class, ProbeController.class})
+    @Import({SecurityConfig.class, SecurityBeans.class, JwtService.class, AuthService.class, AuthController.class, HealthController.class, GlobalExceptionHandler.class, ProbeController.class})
     static class WebConfig {}
 
     @RestController
@@ -174,7 +175,8 @@ class SecurityConfigTest {
                 .thenReturn(Optional.empty()).thenReturn(Optional.of(user));
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(post("/api/auth/login").contentType(APPLICATION_JSON).content(LOGIN))
-                    .andExpect(status().isUnauthorized()).andExpect(content().string(""));
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.message").value("Invalid email or password"));
         }
     }
 }
