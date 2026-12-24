@@ -1,0 +1,12 @@
+#!/bin/sh
+
+pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9._/-]+\))?!?: .+'
+
+if ! head -n 1 "$1" | grep -Eq "$pattern"; then
+    echo "ERROR: Invalid commit message."
+    echo "Expected: type(scope): description"
+    echo "Example: feat(match): add match API"
+    exit 1
+fi
+
+exit 0
