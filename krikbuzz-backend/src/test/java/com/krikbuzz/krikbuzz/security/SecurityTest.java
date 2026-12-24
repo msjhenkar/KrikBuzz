@@ -78,10 +78,14 @@ class SecurityTest {
         var service = new JwtService(beans.jwtEncoder(key), beans.jwtDecoder(key));
         var header = JwsHeader.with(MacAlgorithm.HS256).build();
         Instant now = Instant.now();
-        for (String invalid : new String[]{"expired", "missing", "issuer", "role", "subject"}) {
+        for (String invalid : new String[]{"expired", "missing", "issuer", "role", "subject", "overflow"}) {
             var claims = JwtClaimsSet.builder()
                     .issuer(invalid.equals("issuer") ? "other" : SecurityBeans.ISSUER)
-                    .subject(invalid.equals("subject") ? "bad" : "42")
+                    .subject(switch (invalid) {
+                        case "subject" -> "bad";
+                        case "overflow" -> "9223372036854775808";
+                        default -> "42";
+                    })
                     .claim("role", invalid.equals("role") ? "UNKNOWN" : "FAN");
             if (!invalid.equals("missing")) {
                 claims.expiresAt(invalid.equals("expired") ? now.minusSeconds(30) : now.plusSeconds(300));

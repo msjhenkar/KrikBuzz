@@ -45,6 +45,18 @@ public class SecurityBeans {
         return NimbusJwtEncoder.withSecretKey(key).algorithm(MacAlgorithm.HS256).build();
     }
 
+    private static boolean validUserId(Object value) {
+        if (!(value instanceof String subject) || !subject.matches("[1-9][0-9]{0,18}")) {
+            return false;
+        }
+        try {
+            Long.parseLong(subject);
+            return true;
+        } catch (NumberFormatException overflow) {
+            return false;
+        }
+    }
+
     @Bean
     JwtDecoder jwtDecoder(SecretKey key) {
         var decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
@@ -52,7 +64,7 @@ public class SecurityBeans {
                 new JwtTimestampValidator(Duration.ZERO),
                 new JwtIssuerValidator(ISSUER),
                 new JwtClaimValidator<>("exp", Objects::nonNull),
-                new JwtClaimValidator<>("sub", value -> value instanceof String subject && subject.matches("[1-9][0-9]*")),
+                new JwtClaimValidator<>("sub", SecurityBeans::validUserId),
                 new JwtClaimValidator<>("role", value -> value instanceof String roleName &&
                         Arrays.stream(Role.values())
                                 .anyMatch(role -> role.name().equals(roleName)))));

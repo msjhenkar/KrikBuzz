@@ -18,6 +18,7 @@ import com.krikbuzz.krikbuzz.enums.Role;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -44,8 +45,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SecurityConfigTest {
     @Configuration
     @EnableWebMvc
-    @Import({SecurityConfig.class, SecurityBeans.class, JwtService.class, AuthService.class, AuthController.class, HealthController.class, GlobalExceptionHandler.class, ProbeController.class})
-    static class WebConfig {}
+    @Import({SecurityConfig.class, SecurityBeans.class, JwtService.class, AuthService.class,
+            AuthController.class, HealthController.class, GlobalExceptionHandler.class,
+            SecurityErrorResponseWriter.class, JwtAuthenticationEntryPoint.class,
+            JwtAccessDeniedHandler.class, ProbeController.class})
+    static class WebConfig {
+        @Bean
+        JsonMapper jsonMapper() {
+            return JsonMapper.builder().build();
+        }
+    }
 
     @RestController
     static class ProbeController {
@@ -76,6 +85,91 @@ class SecurityConfigTest {
         ReflectionTestUtils.setField(user, "id", 42L);
         user.setRole(role);
         return "Bearer " + tokens.generateToken(user);
+    }
+
+    @Test
+    void profileUsesVerifiedSubjectAndCurrentDatabaseFields() throws Exception {
+        var user = new User();
+        ReflectionTestUtils.setField(user, "id", 42L);
+        user.setDisplayName("Updated name");
+        user.setEmail("asha@example.com");
+        user.setRole(Role.FAN);
+        user.setPasswordHash("private");
+        when(users.findById(42L)).thenReturn(Optional.of(user));
+
+        mvc.perform(get("/api/auth/me").param("id", "99")
+                        .header("Authorization", bearer(Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"id":42,"displayName":"Updated name","email":"asha@example.com","role":"FAN"}
+                        """, org.springframework.test.json.JsonCompareMode.STRICT));
+        verify(users).findById(42L);
+        verifyNoMoreInteractions(users);
+    }
+
+    @Test
+    void profileRejectsMissingOrInvalidTokensBeforeDatabaseAccess() throws Exception {
+        mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.path").value("/api/auth/me"));
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer broken"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void profileReturnsNotFoundForDeletedAccount() throws Exception {
+        when(users.findById(42L)).thenReturn(Optional.empty());
+        mvc.perform(get("/api/auth/me").header("Authorization", bearer(Role.FAN)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.path").value("/api/auth/me"))
+                .andExpect(jsonPath("$.message").value("User profile not found"));
+    }
+
+    @Test
+    void missingTokenReturnsUnauthorizedJson() throws Exception {
+        mvc.perform(get("/api/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", "Bearer"))
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.message").value("Authentication is required or token is invalid"))
+                .andExpect(jsonPath("$.path").value("/api/me"))
+                .andExpect(jsonPath("$.validationErrors").isMap())
+                .andExpect(jsonPath("$.validationErrors").isEmpty());
+    }
+
+    @Test
+    void invalidTokenReturnsUnauthorizedJson() throws Exception {
+        mvc.perform(get("/api/me").header("Authorization", "Bearer invalid-token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", "Bearer error=\"invalid_token\""))
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.message").value("Authentication is required or token is invalid"))
+                .andExpect(jsonPath("$.path").value("/api/me"))
+                .andExpect(jsonPath("$.validationErrors").isMap())
+                .andExpect(jsonPath("$.validationErrors").isEmpty());
+    }
+
+    @Test
+    void fanAccessingAdminEndpointReturnsForbiddenJson() throws Exception {
+        mvc.perform(get("/api/admin").header("Authorization", bearer(Role.FAN)))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.error").value("Forbidden"))
+                .andExpect(jsonPath("$.message").value("You do not have permission to access this resource"))
+                .andExpect(jsonPath("$.path").value("/api/admin"))
+                .andExpect(jsonPath("$.validationErrors").isMap())
+                .andExpect(jsonPath("$.validationErrors").isEmpty());
     }
 
     @Test
@@ -135,6 +229,7 @@ class SecurityConfigTest {
             assertThat(passwords.matches("example-password", saved.getPasswordHash())).isTrue();
             ReflectionTestUtils.setField(saved, "id", 42L);
             when(users.findByEmailIgnoreCase("ASHA@example.com")).thenReturn(Optional.of(saved));
+            when(users.findById(42L)).thenReturn(Optional.of(saved));
             return saved;
         });
         mvc.perform(post("/api/auth/signup").contentType(APPLICATION_JSON).content(SIGNUP))
@@ -148,8 +243,9 @@ class SecurityConfigTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andReturn().getResponse().getContentAsString();
         String token = JsonMapper.builder().build().readTree(body).get("accessToken").asString();
-        mvc.perform(get("/api/me").header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk()).andExpect(content().string("42"));
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(42))
+                .andExpect(jsonPath("$.role").value("FAN"));
         mvc.perform(get("/api/admin").header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden());
     }

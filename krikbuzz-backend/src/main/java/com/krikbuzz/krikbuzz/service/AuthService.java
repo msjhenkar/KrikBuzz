@@ -62,6 +62,13 @@ public class AuthService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public UserResponse getProfile(long userId) {
+        return users.findById(userId)
+                .map(UserResponse::from)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User profile not found"));
+    }
+
     public TokenResponse login(LoginRequest request) {
         var user = users.findByEmailIgnoreCase(request.email());
         // Perform a BCrypt check even for unknown accounts.
