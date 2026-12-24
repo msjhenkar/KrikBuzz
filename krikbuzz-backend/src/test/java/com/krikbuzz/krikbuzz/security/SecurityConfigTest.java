@@ -10,6 +10,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
 
+
 import static org.mockito.Mockito.*;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import com.krikbuzz.krikbuzz.entity.User;
@@ -162,7 +163,15 @@ class SecurityConfigTest {
                 new org.springframework.dao.DataIntegrityViolationException("duplicate", violation));
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(post("/api/auth/signup").contentType(APPLICATION_JSON).content(SIGNUP))
-                    .andExpect(status().isConflict());
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.status").value(409))
+                    .andExpect(jsonPath("$.error").value("Conflict"))
+                    .andExpect(jsonPath("$.message")
+                            .value("Email already registered"))
+                    .andExpect(jsonPath("$.path")
+                            .value("/api/auth/signup"))
+                    .andExpect(jsonPath("$.validationErrors").isMap())
+                    .andExpect(jsonPath("$.validationErrors").isEmpty());
         }
         verify(users, times(1)).saveAndFlush(any(User.class));
     }
@@ -179,4 +188,33 @@ class SecurityConfigTest {
                     .andExpect(jsonPath("$.message").value("Invalid email or password"));
         }
     }
+
+    @Test
+    void invalidSignupReturnsFieldErrors() throws Exception {
+
+        String request = """
+                {
+                  "displayName": "",
+                  "email": "invalid",
+                  "password": ""
+                }
+                """;
+
+        mvc.perform(post("/api/auth/signup")
+                        .contentType(APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message")
+                        .value("Validation failed"))
+                .andExpect(jsonPath("$.validationErrors.email")
+                        .value("Invalid email format"))
+                .andExpect(jsonPath("$.validationErrors.displayName")
+                        .value("Display name is required"))
+                .andExpect(jsonPath("$.validationErrors.password")
+                        .value("Password is required"));
+
+        verifyNoInteractions(users);
+    }
+
 }

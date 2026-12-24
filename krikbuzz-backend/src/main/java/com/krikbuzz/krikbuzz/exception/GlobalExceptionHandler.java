@@ -19,9 +19,8 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-//    We are creating this method because we want to handle the Every exception handler needs to construct the same JSON structure.
-//
-//This method avoids repeating that code.
+// Builds a consistent JSON response for API errors.
+
     private ResponseEntity<ApiErrorResponse> buildError(HttpStatus status, String message, HttpServletRequest request, Map<String, String> validationErrors) {
         ApiErrorResponse response = new ApiErrorResponse(
                 Instant.now(),
@@ -41,7 +40,7 @@ public class GlobalExceptionHandler {
                 HttpStatus.CONFLICT,
                 e.getMessage(),
                 request,
-                null
+                Map.of()
         );
     }
 
@@ -58,7 +57,7 @@ public class GlobalExceptionHandler {
 
     @SuppressWarnings("unused") // Invoked by Spring MVC.
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiErrorResponse> handleValidationErrors( MethodArgumentNotValidException exception, HttpServletRequest request) {
+    public ResponseEntity<ApiErrorResponse> handleValidationErrors(MethodArgumentNotValidException exception, HttpServletRequest request) {
         Map<String, String> errors = new LinkedHashMap<>();
 
         exception.getBindingResult()
