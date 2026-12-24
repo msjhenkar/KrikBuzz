@@ -4,6 +4,8 @@ import com.krikbuzz.krikbuzz.dto.tournament.TournamentRequest;
 import com.krikbuzz.krikbuzz.dto.tournament.TournamentResponse;
 import com.krikbuzz.krikbuzz.entity.Tournament;
 import com.krikbuzz.krikbuzz.repository.TournamentRepository;
+import com.krikbuzz.krikbuzz.repository.MatchRepository;
+import java.time.ZoneOffset;
 import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -21,6 +23,7 @@ import static org.springframework.http.HttpStatus.*;
 @Transactional(readOnly = true)
 public class TournamentService {
     private final TournamentRepository tournaments;
+    private final MatchRepository matches;
 
     public Page<TournamentResponse> list(String search, LocalDate activeOn, int page, int size) {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
@@ -46,7 +49,13 @@ public class TournamentService {
 
     @Transactional
     public TournamentResponse update(Long id, TournamentRequest request) {
-        return save(requireTournament(id), request);
+        Tournament tournament = tournaments.lockById(id)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Tournament not found"));
+        if (matches.hasMatchesOutside(id, request.startsOn().atStartOfDay(ZoneOffset.UTC).toInstant(),
+                request.endsOn().plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant())) {
+            throw new ResponseStatusException(CONFLICT, "Tournament dates must include existing matches");
+        }
+        return save(tournament, request);
     }
 
     private TournamentResponse save(Tournament tournament, TournamentRequest request) {
