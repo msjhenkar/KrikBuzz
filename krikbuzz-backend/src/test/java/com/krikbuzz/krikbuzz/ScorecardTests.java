@@ -20,8 +20,8 @@ class ScorecardTests {
 
     @Test
     void countsRunsAndWicketsButExcludesWidesAndNoBallsFromLegalBalls() {
-        long home = insert("insert into teams(name) values ('Home')");
-        long away = insert("insert into teams(name) values ('Away')");
+        long home = insert("insert into teams(name, short_name) values ('Home', 'HOME')");
+        long away = insert("insert into teams(name, short_name) values ('Away', 'AWAY')");
         long match = insert("insert into matches(home_team_id, away_team_id) values (?, ?)", home, away);
         long run = insert("insert into match_runs(match_id, run_number, status) values (?, 1, 'live')", match);
         long innings = insert("insert into innings(match_id, match_run_id, innings_number, batting_side) values (?, ?, 1, 'away')", match, run);
