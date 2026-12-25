@@ -11,7 +11,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
-@org.hibernate.annotations.SQLRestriction("id not in (select w.ball_id from withdrawn_balls w)")
+@org.hibernate.annotations.SQLRestriction("withdrawn_at is null")
 @Table(name = "balls")
 public class Ball extends IdentityEntity {
     @Generated
@@ -27,8 +27,6 @@ public class Ball extends IdentityEntity {
 
     @Generated
     private int sequenceNumber;
-
-    private boolean freeHitBefore;
 
     @ManyToOne(fetch = FetchType.LAZY)
     private Player striker;

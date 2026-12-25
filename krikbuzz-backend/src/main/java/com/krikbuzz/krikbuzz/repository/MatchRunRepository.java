@@ -10,6 +10,4 @@ public interface MatchRunRepository extends JpaRepository<MatchRun, Long> {
 
     @Query("select r from MatchRun r where r.match.id = ?1 and r.status = 'live'")
     Optional<MatchRun> findLiveByMatchId(Long matchId);
-
-    boolean existsByWinnerTeam_Id(Long teamId);
 }

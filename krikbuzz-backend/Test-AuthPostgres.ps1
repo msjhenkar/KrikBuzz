@@ -27,6 +27,7 @@ $settings = @{
     SPRING_DATASOURCE_PASSWORD = New-TestSecret
     JWT_SECRET = New-TestSecret
     SPRING_CONFIG_LOCATION = 'classpath:/application.properties'
+    KRIKBUZZ_SIMULATOR_ENABLED = 'false'
     KRIKBUZZ_AUTH_TEST_PORT = "$port"
 }
 $previous = @{}

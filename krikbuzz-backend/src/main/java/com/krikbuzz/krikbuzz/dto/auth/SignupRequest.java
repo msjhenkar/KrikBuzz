@@ -6,7 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 
 public record SignupRequest(
         @NotBlank(message = "Display name is required")
-        String displayName,
+        @com.fasterxml.jackson.annotation.JsonAlias("name") String displayName,
 
         @NotBlank(message = "Email is required")
         @Email(message = "Invalid email format")

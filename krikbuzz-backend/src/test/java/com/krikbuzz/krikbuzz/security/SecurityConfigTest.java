@@ -183,7 +183,7 @@ class SecurityConfigTest {
     void onlySpecifiedMethodsArePublic() throws Exception {
         mvc.perform(get("/api/health")).andExpect(status().isOk())
                 .andExpect(content().json("""
-                        {"status":"UP"}
+                        {"status":"ok"}
                         """));
         mvc.perform(post("/api/auth/signup").contentType(APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());

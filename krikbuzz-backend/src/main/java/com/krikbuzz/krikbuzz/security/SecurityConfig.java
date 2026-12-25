@@ -32,9 +32,10 @@ public class SecurityConfig {
                         .accessDeniedHandler(deniedHandler))
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        // Browser clients supply their bearer token on STOMP CONNECT.
+                        // Public match data is read-only. STOMP still authenticates CONNECT.
                         .requestMatchers(HttpMethod.GET, "/ws").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/matches", "/api/matches/*/balls").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/matches/*/simulate").hasRole(Role.ADMIN.name())
                         .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login").permitAll()
                         .requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
                         .anyRequest().authenticated())

@@ -35,7 +35,7 @@ public class AuthService {
     }
 
     @Transactional
-    public UserResponse signup(SignupRequest request) {
+    public TokenResponse signup(SignupRequest request) {
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password exceeds BCrypt's 72-byte limit");
         }
@@ -49,7 +49,7 @@ public class AuthService {
         user.setRole(Role.FAN);
         user.setPasswordHash(passwords.encode(request.password()));
         try {
-            return UserResponse.from(users.saveAndFlush(user));
+            return authenticated(users.saveAndFlush(user));
         } catch (DataIntegrityViolationException ex) {
             // Another signup can commit between the email check and the insert.
             for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
@@ -77,6 +77,10 @@ public class AuthService {
                 || !passwords.matches(request.password(), hash) || user.isEmpty()) {
             throw new BadCredentialsException("Invalid email or password");
         }
-        return new TokenResponse(tokens.generateToken(user.orElseThrow()));
+        return authenticated(user.orElseThrow());
+    }
+
+    private TokenResponse authenticated(User user) {
+        return new TokenResponse(tokens.generateToken(user), UserResponse.from(user));
     }
 }

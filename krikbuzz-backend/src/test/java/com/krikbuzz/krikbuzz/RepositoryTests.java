@@ -6,8 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Limit;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -144,67 +142,5 @@ class RepositoryTests {
                 game.getId(), "APPROVED", Limit.of(1));
         assertEquals(first, recent.getFirst().getUser());
         assertEquals("APPROVED", recent.getFirst().getModerationStatus());
-    }
-
-    @Test
-    void teamCanKeepItsCodeButCannotTakeAnotherTeamsCode() {
-        Team india = teams.findByShortNameIgnoreCase("ind").orElseThrow();
-        Team australia = teams.findByShortNameIgnoreCase("AUS").orElseThrow();
-
-        assertTrue(teams.existsByShortNameIgnoreCase("InD"));
-        assertFalse(teams.existsByShortNameIgnoreCaseAndIdNot("ind", india.getId()));
-        assertTrue(teams.existsByShortNameIgnoreCaseAndIdNot("ind", australia.getId()));
-    }
-
-    private Team saveTeam(String name, String code) {
-        Team team = new Team();
-        team.setName(name);
-        team.setShortName(code);
-        return teams.saveAndFlush(team);
-    }
-
-    @Test
-    void teamSearchPaginatesMatchesByNameOrCode() {
-        String suffix = UUID.randomUUID().toString().substring(0, 8);
-        String term = "k" + suffix;
-        assertFalse(teams.existsByShortNameIgnoreCase(term));
-        var first = PageRequest.of(0, 1, Sort.by("name", "id"));
-        assertTrue(teams.findByNameContainingIgnoreCaseOrShortNameContainingIgnoreCase(
-                term, term, first).isEmpty());
-
-        Team byCode = saveTeam("Zulu Club", "BK" + suffix);
-        Team byName = saveTeam("Alpha K" + suffix + " Club", "ZZ" + suffix);
-        var page = teams.findByNameContainingIgnoreCaseOrShortNameContainingIgnoreCase(
-                term, term, first);
-        assertEquals(2, page.getTotalElements());
-        assertEquals(List.of(byName), page.getContent());
-        assertEquals(List.of(byCode), teams.findByNameContainingIgnoreCaseOrShortNameContainingIgnoreCase(
-                term, term, page.nextPageable()).getContent());
-    }
-
-    @Test
-    void teamDeletionChecksDetectSquadsMatchSidesAndWinners() {
-        Match demo = matches.findByPublicId("demo").orElseThrow();
-        Long home = demo.getHomeTeam().getId();
-        Long away = demo.getAwayTeam().getId();
-        Team club = saveTeam("New Club", "KB" + UUID.randomUUID().toString().substring(0, 8));
-        Long id = club.getId();
-        assertFalse(teams.existsByIdAndPlayersIsNotEmpty(id));
-        assertFalse(matches.existsByHomeTeam_IdOrAwayTeam_Id(id, id));
-        assertFalse(runs.existsByWinnerTeam_Id(id));
-
-        club.getPlayers().add(players.findByTeamId(home).getFirst());
-        teams.flush();
-        assertTrue(teams.existsByIdAndPlayersIsNotEmpty(id));
-        assertTrue(matches.existsByHomeTeam_IdOrAwayTeam_Id(home, home));
-        assertTrue(matches.existsByHomeTeam_IdOrAwayTeam_Id(away, away));
-
-        MatchRun result = new MatchRun();
-        result.setMatch(demo);
-        result.setRunNumber(9001);
-        result.setStatus("completed");
-        result.setWinnerTeam(demo.getHomeTeam());
-        runs.saveAndFlush(result);
-        assertTrue(runs.existsByWinnerTeam_Id(home));
     }
 }

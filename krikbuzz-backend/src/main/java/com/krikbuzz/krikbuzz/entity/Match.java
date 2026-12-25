@@ -16,17 +16,12 @@ public class Match extends IdentityEntity {
     private String publicId;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    private Tournament tournament;
-
-    @ManyToOne(fetch = FetchType.LAZY)
     private Team homeTeam;
 
     @ManyToOne(fetch = FetchType.LAZY)
     private Team awayTeam;
 
     private Instant startsAt;
-
-    private String venue;
 
     private Integer oversPerInnings;
 

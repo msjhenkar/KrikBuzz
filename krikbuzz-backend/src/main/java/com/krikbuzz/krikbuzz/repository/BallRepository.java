@@ -19,9 +19,9 @@ public interface BallRepository extends Repository<Ball, Long> {
 
     Optional<Ball> findById(Long id);
 
+    @EntityGraph(attributePaths = {"over"})
     List<Ball> findByMatchIdAndSeqGreaterThanOrderBySeqAsc(Long matchId, long seq);
 
+    @EntityGraph(attributePaths = {"over"})
     List<Ball> findByMatchIdAndSeqGreaterThanOrderBySeqAsc(Long matchId, long seq, Limit limit);
-
-    List<Ball> findByOverIdOrderBySequenceNumber(Long overId);
 }

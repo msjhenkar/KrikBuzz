@@ -22,7 +22,6 @@ public class Innings extends IdentityEntity {
 
     private Integer target;
     private Integer ballLimit;
-    private boolean revised;
 
     @ManyToOne(fetch = FetchType.LAZY)
     private Player striker;

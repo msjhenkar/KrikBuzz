@@ -1,0 +1,110 @@
+package com.krikbuzz.krikbuzz.realtime;
+
+import com.krikbuzz.krikbuzz.service.ScoringService;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.web.socket.*;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.databind.json.JsonMapper;
+
+@Component
+@RequiredArgsConstructor
+@Slf4j
+public class BallSocket extends TextWebSocketHandler {
+    private final ScoringService scoring;
+    private final JsonMapper json;
+    private final ConcurrentMap<String, Fan> fans = new ConcurrentHashMap<>();
+
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) {
+        var fan = new Fan(session);
+        // Register before replay so a commit racing the first read also wakes the writer.
+        fans.put(session.getId(), fan);
+        fan.signal(new Update());
+    }
+
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        fans.remove(session.getId());
+    }
+
+    @TransactionalEventListener
+    public synchronized void committed(ScoreChanged change) {
+        var update = new Update();
+        fans.values().forEach(fan -> {
+            if (fan.match.equals(change.publicId())) fan.signal(update);
+        });
+    }
+
+    private record Frame(long seq, String payload) {}
+
+    // Fans at the same cursor share one read and one serialization per commit.
+    private static class Update {
+        final ConcurrentMap<Long, List<Frame>> pages = new ConcurrentHashMap<>();
+    }
+
+    private class Fan {
+        final WebSocketSession session;
+        final String match;
+        final AtomicReference<Update> pending = new AtomicReference<>();
+        final AtomicBoolean writing = new AtomicBoolean();
+        long cursor;
+
+        Fan(WebSocketSession session) {
+            this.session = session;
+            match = (String) session.getAttributes().get("matchId");
+            cursor = (long) session.getAttributes().get("since");
+        }
+
+        void signal(Update update) {
+            pending.set(update);
+            startWriter();
+        }
+
+        void startWriter() {
+            if (writing.compareAndSet(false, true)) Thread.startVirtualThread(this::send);
+        }
+
+        void send() {
+            try {
+                Update update;
+                while (session.isOpen() && (update = pending.getAndSet(null)) != null) {
+                    // Only the first page is shared. Long replays use bounded private pages.
+                    var page = update.pages.computeIfAbsent(cursor, this::load);
+                    while (session.isOpen()) {
+                        for (var frame : page) {
+                            session.sendMessage(new TextMessage(frame.payload()));
+                            cursor = frame.seq();
+                        }
+                        if (page.size() < 100) break;
+                        page = load(cursor);
+                    }
+                }
+            } catch (Exception failure) {
+                fans.remove(session.getId());
+                log.warn("Ball stream interrupted for {}", match, failure);
+                try {
+                    session.close(CloseStatus.SERVER_ERROR);
+                } catch (IOException ignored) {
+                    // Transport already closed.
+                }
+            } finally {
+                writing.set(false);
+                if (pending.get() != null && session.isOpen()) startWriter();
+            }
+        }
+
+        List<Frame> load(long since) {
+            return scoring.history(match, since, 100).stream()
+                    .map(ball -> new Frame(ball.seq(), json.writeValueAsString(ball))).toList();
+        }
+    }
+}

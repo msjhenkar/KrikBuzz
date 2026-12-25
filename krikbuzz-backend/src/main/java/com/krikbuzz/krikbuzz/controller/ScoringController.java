@@ -1,6 +1,7 @@
 package com.krikbuzz.krikbuzz.controller;
 
 import com.krikbuzz.krikbuzz.dto.scoring.*;
+import com.krikbuzz.krikbuzz.service.DemoSimulator;
 import com.krikbuzz.krikbuzz.service.ScoringService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -12,35 +13,30 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class ScoringController {
     private final ScoringService scoring;
+    private final DemoSimulator simulator;
+
+    @PostMapping("/api/matches/{publicId}/simulate")
+    public LiveScore simulate(@PathVariable String publicId) {
+        return simulator.advance(publicId);
+    }
 
     @GetMapping("/api/matches/{publicId}/score")
     public LiveScore score(@PathVariable String publicId) {
         return scoring.score(publicId);
     }
 
-    @GetMapping("/api/matches/{publicId}/balls")
+    public record BallHistory(List<DeliveryResponse> balls) {}
+
+    @GetMapping(value = "/api/matches/{publicId}/balls", params = "since")
+    public BallHistory replay(@PathVariable String publicId, @RequestParam long since) {
+        return new BallHistory(scoring.replay(publicId, since));
+    }
+
+    @GetMapping(value = "/api/matches/{publicId}/balls", params = "!since")
     public List<DeliveryResponse> history(@PathVariable String publicId,
                                           @RequestParam(defaultValue = "0") long after,
                                           @RequestParam(defaultValue = "50") int limit) {
         return scoring.history(publicId, after, limit);
-    }
-
-    @PostMapping("/api/admin/matches/{publicId}/innings/{inningsId}/undo")
-    public LiveScore undo(@PathVariable String publicId, @PathVariable Long inningsId,
-                          @RequestParam long expectedSeq) {
-        return scoring.undo(publicId, inningsId, expectedSeq);
-    }
-
-    @PostMapping("/api/admin/matches/{publicId}/super-overs")
-    @ResponseStatus(HttpStatus.CREATED)
-    public LiveScore superOver(@PathVariable String publicId, @RequestParam long expectedSeq,
-                               @Valid @RequestBody StartInningsRequest request) {
-        return scoring.superOver(publicId, expectedSeq, request);
-    }
-
-    @PatchMapping("/api/admin/matches/{publicId}/chase")
-    public LiveScore revise(@PathVariable String publicId, @Valid @RequestBody ChaseRevision request) {
-        return scoring.revise(publicId, request);
     }
 
     @PostMapping("/api/admin/matches/{publicId}/innings")

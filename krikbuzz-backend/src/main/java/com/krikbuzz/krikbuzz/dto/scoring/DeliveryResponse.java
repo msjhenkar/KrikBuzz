@@ -7,6 +7,9 @@ public record DeliveryResponse(long seq, Long inningsId, int overNumber, int seq
                                int wides, int noBalls, int byes, int legByes, int penaltyRuns,
                                boolean legal, Long dismissedPlayerId, String wicketType,
                                long scoreAfter, long wicketsAfter, long legalBallsAfter) {
+    @com.fasterxml.jackson.annotation.JsonProperty("type")
+    public String type() { return "ball"; }
+
     public static DeliveryResponse from(Ball ball) {
         return new DeliveryResponse(ball.getSeq(), ball.getOver().getInnings().getId(),
                 ball.getOver().getOverNumber(), ball.getSequenceNumber(), ball.getStriker().getId(),

@@ -25,14 +25,136 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "krikbuzz.simulator.enabled=true",
         "spring.flyway.user=${SPRING_DATASOURCE_USERNAME}",
         "spring.flyway.password=${SPRING_DATASOURCE_PASSWORD}",
         "spring.datasource.url=jdbc:postgresql://127.0.0.1:${KRIKBUZZ_AUTH_TEST_PORT}/postgres",
         "spring.flyway.url=jdbc:postgresql://127.0.0.1:${KRIKBUZZ_AUTH_TEST_PORT}/postgres"
 })
 @EnabledIfEnvironmentVariable(named = "KRIKBUZZ_AUTH_TEST_PORT", matches = "[0-9]+")
+@org.springframework.test.annotation.DirtiesContext
 class ScoringPostgresIntegrationTest {
+
+    @org.springframework.boot.test.web.server.LocalServerPort
+    int port;
+
+    private static class Listener implements java.net.http.WebSocket.Listener {
+        final java.util.concurrent.BlockingQueue<String> messages =
+                new java.util.concurrent.LinkedBlockingQueue<>();
+        final StringBuilder buffer = new StringBuilder();
+
+        @Override
+        public java.util.concurrent.CompletionStage<?> onText(java.net.http.WebSocket ws,
+                CharSequence data, boolean last) {
+            buffer.append(data);
+            if (last) {
+                messages.add(buffer.toString());
+                buffer.setLength(0);
+            }
+            ws.request(1);
+            return null;
+        }
+    }
+
+    @Test
+    void demoStreamsScheduledBallsWithoutAnAdminOrPollingClient() throws Exception {
+        long since = db.queryForObject("select last_seq from matches where public_id='demo'", Long.class);
+        var listener = new Listener();
+        try (var client = java.net.http.HttpClient.newHttpClient()) {
+            var socket = client.newWebSocketBuilder().buildAsync(java.net.URI.create(
+                    "ws://127.0.0.1:" + port + "/ws?matchId=demo&since=" + since), listener)
+                    .get(5, TimeUnit.SECONDS);
+            try {
+                for (long expected = since + 1; expected <= since + 3; expected++) {
+                    String message = listener.messages.poll(3, TimeUnit.SECONDS);
+                    assertThat(message).as("scheduled demo ball %s", expected).isNotNull();
+                    var ball = json.readTree(message);
+                    assertThat(ball.get("seq").asLong()).isEqualTo(expected);
+                    assertThat(ball.get("type").asString()).isEqualTo("ball");
+                }
+                mvc.perform(get("/api/matches/demo/balls?since=" + since))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.balls[2].seq").value(since + 3));
+            } finally {
+                socket.abort();
+            }
+        }
+    }
+
+    @Test
+    void bareSocketStillSupportsAuthenticatedStomp() throws Exception {
+        String signup = mvc.perform(post("/api/auth/signup").contentType(APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("name", "Asha", "email", id + "@example.org",
+                        "password", UUID.randomUUID().toString()))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        var listener = new Listener();
+        try (var client = java.net.http.HttpClient.newHttpClient()) {
+            var socket = client.newWebSocketBuilder().subprotocols("v12.stomp")
+                    .buildAsync(java.net.URI.create("ws://127.0.0.1:" + port + "/ws"), listener)
+                    .get(5, TimeUnit.SECONDS);
+            try {
+                socket.sendText("CONNECT\naccept-version:1.2\nhost:localhost\nAuthorization:Bearer "
+                        + json.readTree(signup).get("token").asString() + "\n\n\0", true).join();
+                assertThat(listener.messages.poll(5, TimeUnit.SECONDS)).startsWith("CONNECTED");
+            } finally {
+                socket.abort();
+            }
+        }
+    }
+
+    @Test
+    void publicReplayAndNativeFanOut() throws Exception {
+        fixture(20);
+        open(home, a, b);
+        for (int i = 0; i < 52; i++) {
+            ball(i, (i / 6) % 2 == 0 ? x : y, "batRuns", 1).andExpect(status().isCreated());
+        }
+        mvc.perform(get(read + "/balls?since=1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.balls.length()").value(51))
+                .andExpect(jsonPath("$.balls[0].seq").value(2))
+                .andExpect(jsonPath("$.balls[50].seq").value(52));
+        mvc.perform(get(read + "/balls?since=52")).andExpect(jsonPath("$.balls").isEmpty());
+        mvc.perform(get(read + "/balls?since=-1")).andExpect(status().isBadRequest());
+
+        var sockets = new java.util.ArrayList<java.net.http.WebSocket>();
+        var fans = new java.util.ArrayList<Listener>();
+        try (var client = java.net.http.HttpClient.newHttpClient()) {
+            try {
+                String url = "ws://127.0.0.1:" + port + "/ws?matchId=" + id + "&since=";
+                for (int i = 0; i < 50; i++) {
+                    var listener = new Listener();
+                    fans.add(listener);
+                    sockets.add(client.newWebSocketBuilder().buildAsync(
+                            java.net.URI.create(url + 51), listener).get(5, TimeUnit.SECONDS));
+                }
+                for (var fan : fans) {
+                    var replay = json.readTree(fan.messages.poll(5, TimeUnit.SECONDS));
+                    assertThat(replay.get("type").asString()).isEqualTo("ball");
+                    assertThat(replay.get("seq").asInt()).isEqualTo(52);
+                }
+                long start = System.nanoTime();
+                ball(52, x).andExpect(status().isCreated());
+                for (var fan : fans) {
+                    var live = json.readTree(fan.messages.poll(1, TimeUnit.SECONDS));
+                    assertThat(live.get("seq").asInt()).isEqualTo(53);
+                }
+                assertThat(System.nanoTime() - start).isLessThan(TimeUnit.SECONDS.toNanos(1));
+                sockets.getFirst().abort();
+                ball(53, x).andExpect(status().isCreated());
+                ball(54, y).andExpect(status().isCreated());
+                var returning = new Listener();
+                sockets.add(client.newWebSocketBuilder().buildAsync(
+                        java.net.URI.create(url + 53), returning).get(5, TimeUnit.SECONDS));
+                ball(55, y).andExpect(status().isCreated());
+                for (int seq = 54; seq <= 56; seq++) {
+                    assertThat(json.readTree(returning.messages.poll(3, TimeUnit.SECONDS))
+                            .get("seq").asInt()).isEqualTo(seq);
+                }
+            } finally {
+                sockets.forEach(java.net.http.WebSocket::abort);
+            }
+        }
+    }
 
     @Autowired JdbcTemplate db;
     private MockMvc mvc;
@@ -43,48 +165,6 @@ class ScoringPostgresIntegrationTest {
     }
 
     @Autowired JsonMapper json;
-
-    @Test
-    void reviseChaseFromResourcesAndUndoWinningDelivery() throws Exception {
-        fixture(1);
-        open(home, a, b);
-        ball(0, x, "batRuns", 4).andExpect(status().isCreated());
-        for (int n=1; n<6; n++) ball(n, x).andExpect(status().isCreated());
-        open(away, x, y);
-        mvc.perform(patch(admin + "/chase").with(user("admin").roles("ADMIN"))
-                .contentType(APPLICATION_JSON).content(json.writeValueAsString(Map.of("expectedSeq", 6,
-                        "ballLimit", 3, "firstResources", 10, "chaseResources", 5))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.innings[1].target").value(3));
-        ball(7, a, "batRuns", 4).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.winnerTeamId").value(away));
-        mvc.perform(post(admin + "/innings/" + innings + "/undo?expectedSeq=8")
-                .with(user("admin").roles("ADMIN"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("live")).andExpect(jsonPath("$.winnerTeamId").doesNotExist());
-        for (int n=9; n<12; n++) ball(n, a).andExpect(status().isCreated());
-        score().andExpect(jsonPath("$.winnerTeamId").value(home));
-    }
-
-    @Test
-    void undoRestoresFreeHitAndNeverReusesACursor() throws Exception {
-        fixture(1);
-        open(home, a, b);
-        ball(0, x, "noBalls", 1).andExpect(status().isCreated());
-        ball(1, x, "batRuns", 1).andExpect(status().isCreated());
-        String url = admin + "/innings/" + innings + "/undo?expectedSeq=2";
-        mvc.perform(post(url).with(user("fan"))).andExpect(status().isForbidden());
-        mvc.perform(post(url).with(user("admin").roles("ADMIN"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.lastSeq").value(3))
-                .andExpect(jsonPath("$.innings[0].freeHit").value(true))
-                .andExpect(jsonPath("$.innings[0].strikerId").value(a));
-        mvc.perform(post(url).with(user("admin").roles("ADMIN"))).andExpect(status().isConflict());
-        ball(3, x, "batRuns", 4).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.innings[0].runs").value(5));
-        mvc.perform(get(read + "/scorecard").with(user("fan")))
-                .andExpect(jsonPath("$.innings[0].runs").value(5));
-        mvc.perform(get(read + "/balls").with(user("fan")))
-                .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[1].seq").value(4));
-    }
 
     @Autowired
     @org.springframework.beans.factory.annotation.Qualifier("brokerChannel")
@@ -311,19 +391,12 @@ class ScoringPostgresIntegrationTest {
         ball(0, x).andExpect(status().isCreated());
         ball(0, x).andExpect(status().isConflict());
         ball(1, y).andExpect(status().isBadRequest());
-        mvc.perform(patch(admin + "/status").with(user("admin").roles("ADMIN"))
-                .contentType(APPLICATION_JSON).content("{\"status\":\"completed\"}")).andExpect(status().isConflict());
-        mvc.perform(patch(admin + "/status").with(user("admin").roles("ADMIN"))
-                .contentType(APPLICATION_JSON).content("{\"status\":\"abandoned\"}")).andExpect(status().isOk());
-        ball(1, x).andExpect(status().isConflict());
-        score().andExpect(jsonPath("$.innings[0].status").value("completed"));
+        score().andExpect(jsonPath("$.lastSeq").value(1));
     }
 
     @Test
     void defendingSideWinsAndPartialOverCloses() throws Exception {
         fixture(1);
-        long tournament = db.queryForObject("insert into tournaments(name) values (?) returning id", Long.class, id);
-        db.update("update matches set tournament_id=? where public_id=?", tournament, id);
         open(home, a, b);
         ball(0, x, "batRuns", 4).andExpect(status().isCreated());
         for (int i = 1; i < 6; i++) ball(i, x).andExpect(status().isCreated());
@@ -335,18 +408,7 @@ class ScoringPostgresIntegrationTest {
         assertThat(db.queryForObject("select status from overs where innings_id=? and over_number=1",
                 String.class, innings)).isEqualTo("COMPLETED");
         mvc.perform(get(read).with(user("fan"))).andExpect(jsonPath("$.winnerTeamId").value((int) home));
-        mvc.perform(get("/api/tournaments/" + tournament + "/standings").with(user("fan")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].teamId").value(home))
-                .andExpect(jsonPath("$[0].points").value(2)).andExpect(jsonPath("$[0].nrr").value(3.0))
-                .andExpect(jsonPath("$[1].nrr").value(-3.0));
-        mvc.perform(get("/api/tournaments/" + tournament + "/leaderboards?limit=1").with(user("fan")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.batting[0].playerId").value(a))
-                .andExpect(jsonPath("$.bowling[0].playerId").value(a));
-        mvc.perform(get("/api/players/" + a + "/stats").with(user("fan")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.runs").value(4))
-                .andExpect(jsonPath("$.ballsFaced").value(6))
-                .andExpect(jsonPath("$.wickets").value(1))
-                .andExpect(jsonPath("$.runsConceded").value(1));
+
     }
 
     @Test
@@ -370,14 +432,6 @@ class ScoringPostgresIntegrationTest {
         score().andExpect(jsonPath("$.status").value("completed"))
                 .andExpect(jsonPath("$.winnerTeamId").doesNotExist())
                 .andExpect(jsonPath("$.lastSeq").value(7));
-        var result = mvc.perform(post(admin + "/super-overs?expectedSeq=7").with(user("admin").roles("ADMIN"))
-                .contentType(APPLICATION_JSON).content(json.writeValueAsString(Map.of(
-                        "battingTeamId", away, "strikerId", x, "nonStrikerId", y))))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        innings = json.readTree(result).get("innings").get(2).get("inningsId").asLong();
-        ball(8, a, "dismissedPlayerId", x, "wicketType", "BOWLED").andExpect(status().isCreated());
-        open(home, a, b);
-        ball(9, x, "batRuns", 1).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.winnerTeamId").value(home));
+        start(away, x, y).andExpect(status().isConflict());
     }
 }

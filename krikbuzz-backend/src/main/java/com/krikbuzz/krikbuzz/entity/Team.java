@@ -18,11 +18,6 @@ public class Team extends IdentityEntity {
 
     private String shortName;
 
-    private String logoUrl;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    private User manager;
-
     @ManyToMany
     @JoinTable(name = "team_players", joinColumns = @JoinColumn(name = "team_id"),
             inverseJoinColumns = @JoinColumn(name = "player_id"))

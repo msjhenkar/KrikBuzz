@@ -64,6 +64,23 @@ class AuthPostgresIntegrationTest {
                         "displayName", "Asha"))));
     }
 
+    @Test
+    void contractSignupAndLoginReturnUsableTokensAndTheSameFan() throws Exception {
+        var request = json.writeValueAsString(Map.of("name", "Asha", "email", email,
+                "password", password, "role", "ADMIN"));
+        var signup = mvc.perform(post("/api/auth/signup").contentType(APPLICATION_JSON).content(request))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.user.name").value("Asha"))
+                .andExpect(jsonPath("$.user.role").value("FAN"))
+                .andExpect(jsonPath("$.user.passwordHash").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String token = json.readTree(signup).get("token").asString();
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(email));
+        login(email, password).andExpect(status().isOk()).andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.user.email").value(email))
+                .andExpect(jsonPath("$.user.name").value("Asha"));
+    }
+
     private long register() throws Exception {
         String body = signup(email).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("FAN"))

@@ -45,11 +45,12 @@ class AuthDtoTest {
                 .isEqualTo(json.readTree("""
                         {"id":null,"displayName":null,"email":null,"role":"FAN"}
                         """));
-        var token = new TokenResponse("sample-token");
-        assertThat(json.readTree(json.writeValueAsString(token)))
-                .isEqualTo(json.readTree("""
-                        {"tokenType":"Bearer","accessToken":"sample-token"}
-                        """));
+        var token = new TokenResponse("sample-token", UserResponse.from(user));
+        var body = json.readTree(json.writeValueAsString(token));
+        assertThat(body.get("token").asString()).isEqualTo("sample-token");
+        assertThat(body.get("accessToken")).isEqualTo(body.get("token"));
+        assertThat(body.get("user").get("role").asString()).isEqualTo("FAN");
+        assertThat(body.toString()).doesNotContain("sensitive");
         assertThat(token.toString()).doesNotContain("sample-token");
     }
 }

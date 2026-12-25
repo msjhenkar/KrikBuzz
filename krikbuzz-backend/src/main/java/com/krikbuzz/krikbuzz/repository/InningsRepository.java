@@ -6,7 +6,6 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface InningsRepository extends JpaRepository<Innings, Long> {
-    boolean existsByMatchRunIdAndStrikerIsNotNull(Long runId);
 
     Optional<Innings> findByMatchRunIdAndInningsNumber(Long matchRunId, int inningsNumber);
 
