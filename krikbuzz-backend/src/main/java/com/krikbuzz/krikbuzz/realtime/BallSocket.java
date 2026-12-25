@@ -1,5 +1,6 @@
 package com.krikbuzz.krikbuzz.realtime;
 
+import com.krikbuzz.krikbuzz.service.PredictionService;
 import com.krikbuzz.krikbuzz.service.ScoringService;
 import java.io.IOException;
 import java.util.List;
@@ -19,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 @Slf4j
 public class BallSocket extends TextWebSocketHandler {
+    private final PredictionService predictions;
     private final ScoringService scoring;
     private final JsonMapper json;
     private final ConcurrentMap<String, Fan> fans = new ConcurrentHashMap<>();
@@ -40,26 +42,37 @@ public class BallSocket extends TextWebSocketHandler {
     public synchronized void committed(ScoreChanged change) {
         var update = new Update();
         fans.values().forEach(fan -> {
-            if (fan.match.equals(change.publicId())) fan.signal(update);
+            if (fan.match.equals(change.publicId()) && (!fan.leaderboard || change.predictionsChanged())) {
+                fan.signal(update);
+            }
         });
     }
 
     private record Frame(long seq, String payload) {}
 
     // Fans at the same cursor share one read and one serialization per commit.
-    private static class Update {
+    private class Update {
+        private String snapshot;
+
+        synchronized String leaderboard(String match) {
+            if (snapshot == null) snapshot = json.writeValueAsString(predictions.board(match));
+            return snapshot;
+        }
+
         final ConcurrentMap<Long, List<Frame>> pages = new ConcurrentHashMap<>();
     }
 
     private class Fan {
         final WebSocketSession session;
         final String match;
+        final boolean leaderboard;
         final AtomicReference<Update> pending = new AtomicReference<>();
         final AtomicBoolean writing = new AtomicBoolean();
         long cursor;
 
         Fan(WebSocketSession session) {
             this.session = session;
+            leaderboard = Boolean.TRUE.equals(session.getAttributes().get("leaderboard"));
             match = (String) session.getAttributes().get("matchId");
             cursor = (long) session.getAttributes().get("since");
         }
@@ -77,6 +90,10 @@ public class BallSocket extends TextWebSocketHandler {
             try {
                 Update update;
                 while (session.isOpen() && (update = pending.getAndSet(null)) != null) {
+                    if (leaderboard) {
+                        session.sendMessage(new TextMessage(update.leaderboard(match)));
+                        continue;
+                    }
                     // Only the first page is shared. Long replays use bounded private pages.
                     var page = update.pages.computeIfAbsent(cursor, this::load);
                     while (session.isOpen()) {

@@ -3,6 +3,7 @@ package com.krikbuzz.krikbuzz;
 import com.krikbuzz.krikbuzz.service.DemoOutcomes;
 import com.krikbuzz.krikbuzz.service.DemoOutcomes.Outcome;
 import com.krikbuzz.krikbuzz.service.DemoSimulator;
+import com.krikbuzz.krikbuzz.service.PredictionService;
 import com.krikbuzz.krikbuzz.service.ScoringService;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -45,6 +47,46 @@ class DemoSimulatorTest {
                 returning id
                 """, Long.class, id);
         db.update("insert into match_runs(match_id, run_number, status) values (?,1,'live')", matchId);
+    }
+
+    @Autowired PredictionService predictions;
+
+    private long newFan() {
+        return db.queryForObject("""
+                insert into users(display_name,email,password_hash) values ('Fan',?,'fixture') returning id
+                """, Long.class, UUID.randomUUID() + "@example.org");
+    }
+
+    @Test
+    void finalOverBelongsToPreviousRunAndStaleClientCannotPredictNextRun() {
+        when(outcomes.next(false)).thenReturn(DOT);
+        for (int i = 1; i <= 13; i++) simulator.advance(id);
+        var run = predictions.board(id).runId();
+        long fan = newFan();
+        predictions.submit(id, fan, new PredictionService.Pick(2, 2, "0-5", run));
+        for (int i = 14; i <= 24; i++) simulator.advance(id);
+        assertThat(predictions.board(id).runId()).isNotEqualTo(run);
+        assertThat(predictions.board(id).leaderboard()).isEmpty();
+        assertThat(predictions.history(id, run)).extracting(PredictionService.Standing::points)
+                .containsExactly(10);
+        assertThatThrownBy(() -> predictions.submit(id, fan, new PredictionService.Pick(1, 1, "0-5", run)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
+    void repeatedSettlementDoesNotDoubleCreditAndTiesAreStable() {
+        when(outcomes.next(false)).thenReturn(DOT);
+        simulator.advance(id);
+        long first = newFan(), second = newFan();
+        var pick = new PredictionService.Pick(1, 2, "6-10", null);
+        var receipt = predictions.submit(id, second, pick);
+        predictions.submit(id, first, pick);
+        for (int i = 2; i <= 12; i++) simulator.advance(id);
+        long over = db.queryForObject("select over_id from predictions where id=?", Long.class, receipt.id());
+        predictions.settle(over);
+        var board = predictions.board(id).leaderboard();
+        assertThat(board).extracting(PredictionService.Standing::userId).containsExactly(first, second);
+        assertThat(board).allMatch(row -> row.points() == 3 && row.totalPredictions() == 1);
     }
 
     @Test

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Over predictions ? Krikbuzz Live</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f4f8;color:#152342;font:16px/1.5 system-ui,sans-serif}
+main{width:min(100% - 32px,680px);margin:auto;padding-bottom:48px}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:22px 0;font-size:20px;letter-spacing:-.7px}
+b em{color:#006f58;font-style:normal}
+button,input{font:inherit;border:1px solid #cbd4df;border-radius:10px;padding:10px 14px;background:white;color:inherit}
+button{font-weight:650;cursor:pointer;min-height:44px}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid #f58c00;outline-offset:3px}
+section,dialog{border:none;background:white;border-radius:20px;padding:clamp(16px,4vw,28px);box-shadow:0 4px 18px #1626430a}
+.hero{background:radial-gradient(circle at 105% -30%,#276257,#14294a 54%,#101e39);color:white}
+small{font-size:12px;letter-spacing:1px;font-weight:700;text-transform:uppercase}
+#live{color:#a6f8d5}
+h1,h2,p{margin:0}
+h1{font-size:clamp(25px,6vw,36px);line-height:1.2;letter-spacing:-1px;margin:26px 0 6px}
+h2{font-size:21px;letter-spacing:-.4px}
+.hero p{color:#cfdaea}
+#choices{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0 16px}
+#choices button{font-size:clamp(18px,5vw,26px);padding:16px 2px;color:#13294a;border:0}
+#choices button:hover:enabled,#choices button.chosen,.primary{background:#93f4c7;color:#102c31;opacity:1}
+#notice{font-size:14px;min-height:22px}
+.rules{padding:15px 0 22px;color:#465875;font-size:14px;text-align:center}
+table{width:100%;border-collapse:collapse;margin-top:14px}
+th,td{text-align:right;padding:12px 4px;border-top:1px solid #e4e9f0;font-variant-numeric:tabular-nums}
+th{color:#586681;font-size:13px}td:last-child{font-weight:750}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+td:nth-child(2){overflow-wrap:anywhere}
+.mine{background:#e5fcf1}
+#empty{text-align:center;color:#576680;padding:26px 0}
+dialog{width:min(92%,390px);color:inherit}
+dialog::backdrop{background:#08132db3}
+form,label{display:grid;gap:10px}label[hidden],button[hidden]{display:none}
+input{min-width:0;width:100%}#error{color:#af2635}#switch,#close{border:0}
+</style>
+<main>
+<header><b>Krikbuzz <em>Live</em></b><button id="account">Sign in</button></header>
+<section class="hero">
+<div class="row"><small>India v Australia ? T20</small><small id="live" role="status">Connecting?</small></div>
+<h1 id="title">Predict the next over</h1>
+<p id="prompt">How many runs will the batting side score?</p>
+<div id="choices" role="group" aria-label="Predict runs including extras">
+<button disabled data-pick="0-5">0?5</button><button disabled data-pick="6-10">6?10</button><button disabled data-pick="11+">11+</button>
+</div>
+<p id="notice" role="status">One pick per over. Picks close on the first delivery.</p>
+</section>
+<p class="rules"><strong>10 pts</strong> for the right range ? <strong>3 pts</strong> for a neighbouring range</p>
+<section>
+<div class="row"><h2>Leaderboard</h2><button hidden id="previous">Last match</button></div>
+<table aria-label="Prediction rankings">
+<thead><tr><th>#</th><th>Fan</th><th>Correct</th><th>Points</th></tr></thead>
+<tbody id="rankings"></tbody>
+</table>
+<p id="empty">Loading standings?</p>
+</section>
+</main>
+<dialog id="auth" aria-labelledby="heading">
+<form id="form">
+<div class="row"><h2 id="heading">Sign in to predict</h2><button type="button" id="close" aria-label="Close">?</button></div>
+<label id="nameLabel" hidden>Display name<input id="name" maxlength="60" autocomplete="nickname"></label>
+<label>Email<input id="email" type="email" autocomplete="email" required></label>
+<label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+<p role="alert" id="error"></p>
+<button class="primary" id="submit">Sign in</button>
+<button id="switch" type="button">Create an account</button>
+</form>
+</dialog>
+<script src="/predictions.js" defer></script>
+</html>

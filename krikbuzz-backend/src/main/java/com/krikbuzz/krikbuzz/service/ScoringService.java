@@ -21,6 +21,7 @@ import static org.springframework.http.HttpStatus.*;
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class ScoringService {
     private final com.krikbuzz.krikbuzz.realtime.ScoreEventPublisher events;
+    private final PredictionService predictions;
     private final MatchRepository matches;
     private final MatchRunRepository runs;
     private final InningsRepository innings;
@@ -208,7 +209,11 @@ public class ScoringService {
             DeliveryRules.advance(current, request, replacement, overFinished);
             if (overFinished) overFor(current, number + 1);
         }
-        events.scoreChanged(publicId);
+        if (finished || overFinished) {
+            em.flush(); // closing an innings also completes its partial over in PostgreSQL
+            predictions.settle(over.getId());
+        }
+        events.delivery(publicId, !sameOver || finished || overFinished);
         return snapshot(match, run);
     }
 

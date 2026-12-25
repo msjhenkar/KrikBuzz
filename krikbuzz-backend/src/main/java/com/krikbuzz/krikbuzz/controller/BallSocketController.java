@@ -33,7 +33,8 @@ public class BallSocketController {
             }
             matches.get(matchId);
             handshake.doHandshake(new ServletServerHttpRequest(request), new ServletServerHttpResponse(response),
-                    socket, Map.of("matchId", matchId, "since", since));
+                    socket, Map.of("matchId", matchId, "since", since,
+                            "leaderboard", Boolean.parseBoolean(request.getParameter("leaderboard"))));
         };
         // Returning null lets the existing STOMP mapping handle bare /ws requests.
         return new SimpleUrlHandlerMapping(Map.of("/ws", connect), -1) {

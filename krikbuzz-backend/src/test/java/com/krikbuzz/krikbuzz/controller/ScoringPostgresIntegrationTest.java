@@ -251,6 +251,131 @@ class ScoringPostgresIntegrationTest {
                 .content(json.writeValueAsString(body)));
     }
 
+    private String fanToken(String name) throws Exception {
+        var request = Map.of("name", name, "email", UUID.randomUUID() + "@example.org",
+                "password", UUID.randomUUID().toString());
+        var body = mvc.perform(post("/api/auth/signup").contentType(APPLICATION_JSON)
+                .content(json.writeValueAsString(request))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return "Bearer " + json.readTree(body).get("token").asString();
+    }
+
+    private ResultActions pick(String token, int number, int over, String bucket) throws Exception {
+        var body = Map.of("innings", number, "over", over, "bucket", bucket);
+        return mvc.perform(post(read + "/predictions").header("Authorization", token)
+                .contentType(APPLICATION_JSON).content(json.writeValueAsString(body)));
+    }
+
+    @Test
+    void predictionWindowLocksEvenOnAnIllegalFirstDelivery() throws Exception {
+        fixture(3);
+        open(home, a, b);
+        var fan = fanToken("Asha");
+        mvc.perform(post(read + "/predictions")).andExpect(status().isUnauthorized());
+        mvc.perform(post(read + "/predictions").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isForbidden());
+        pick(fan, 1, 1, "11").andExpect(status().isBadRequest());
+        pick(fan, 1, 0, "11+").andExpect(status().isBadRequest());
+        pick(fan, 2, 1, "0-5").andExpect(status().isConflict());
+        pick(fan, 1, 3, "0-5").andExpect(status().isConflict());
+        ball(0, x, "wides", 1).andExpect(status().isCreated());
+        pick(fan, 1, 1, "0-5").andExpect(status().isConflict());
+        pick(fan, 1, 2, "6-10").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.over").value(2));
+        pick(fan, 1, 2, "11+").andExpect(status().isConflict());
+        mvc.perform(get(read + "/leaderboard")).andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void concurrentPicksForOneFanPersistExactlyOnce() throws Exception {
+        fixture(2);
+        open(home, a, b);
+        ball(0, x).andExpect(status().isCreated());
+        String token = fanToken("Veer");
+        var barrier = new CyclicBarrier(2);
+        java.util.concurrent.Callable<Integer> attempt = () -> {
+            barrier.await(5, TimeUnit.SECONDS);
+            return pick(token, 1, 2, "11+").andReturn().getResponse().getStatus();
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(attempt);
+            var second = pool.submit(attempt);
+            assertThat(java.util.List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+        assertThat(db.queryForObject("""
+                select count(*) from predictions p join overs o on o.id=p.over_id where innings_id=?
+                """, Integer.class, innings)).isEqualTo(1);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"5,10,3,0", "6,3,10,3", "10,3,10,3", "11,0,3,10"})
+    void scoresAllBucketsAndIncludesExtras(int runs, int low, int middle, int high) throws Exception {
+        fixture(2);
+        open(home, a, b);
+        pick(fanToken("Low"), 1, 1, "0-5").andExpect(status().isCreated());
+        pick(fanToken("Middle"), 1, 1, "6-10").andExpect(status().isCreated());
+        pick(fanToken("High"), 1, 1, "11+").andExpect(status().isCreated());
+        ball(0, x, "wides", 1).andExpect(status().isCreated());
+        for (int i = 1; i <= 5; i++) {
+            int batch = Math.min(2, runs - 1);
+            ball(i, x, "batRuns", batch).andExpect(status().isCreated());
+            runs -= batch;
+        }
+        mvc.perform(get(read + "/leaderboard")).andExpect(jsonPath("$").isEmpty());
+        ball(6, x).andExpect(status().isCreated());
+        String board = mvc.perform(get(read + "/leaderboard")).andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].points").value(10))
+                .andExpect(jsonPath("$[0].correctPredictions").value(1))
+                .andExpect(jsonPath("$[0].email").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        var points = new java.util.HashMap<String, Integer>();
+        for (var row : json.readTree(board)) points.put(row.get("name").asString(), row.get("points").asInt());
+        assertThat(points).isEqualTo(Map.of("Low", low, "Middle", middle, "High", high));
+    }
+
+    @Test
+    void scoresPartialChaseAndAccumulatesAcrossInnings() throws Exception {
+        fixture(1);
+        open(home, a, b);
+        String token = fanToken("Dev");
+        pick(token, 1, 1, "0-5").andExpect(status().isCreated());
+        for (int i = 0; i < 6; i++) ball(i, x).andExpect(status().isCreated());
+        open(away, x, y);
+        pick(token, 2, 1, "6-10").andExpect(status().isCreated());
+        ball(6, a, "wides", 1).andExpect(status().isCreated());
+        mvc.perform(get(read + "/leaderboard")).andExpect(jsonPath("$[0].points").value(13))
+                .andExpect(jsonPath("$[0].totalPredictions").value(2))
+                .andExpect(jsonPath("$[0].correctPredictions").value(1));
+        pick(token, 2, 1, "11+").andExpect(status().isConflict());
+    }
+
+    @Test
+    void leaderboardSocketPublishesSettledStandingsAndNextWindow() throws Exception {
+        fixture(2);
+        open(home, a, b);
+        pick(fanToken("Mira"), 1, 1, "0-5").andExpect(status().isCreated());
+        for (int i = 0; i < 5; i++) ball(i, x).andExpect(status().isCreated());
+        var listener = new Listener();
+        try (var client = java.net.http.HttpClient.newHttpClient()) {
+            var uri = java.net.URI.create("ws://127.0.0.1:" + port + "/ws?matchId=" + id + "&leaderboard=true");
+            var socket = client.newWebSocketBuilder().buildAsync(uri, listener).get(5, TimeUnit.SECONDS);
+            try {
+                var initial = json.readTree(listener.messages.poll(3, TimeUnit.SECONDS));
+                assertThat(initial.get("next").get("over").asInt()).isEqualTo(2);
+                assertThat(initial.get("leaderboard").size()).isZero();
+                ball(5, x).andExpect(status().isCreated());
+                var update = json.readTree(listener.messages.poll(3, TimeUnit.SECONDS));
+                assertThat(update.get("type").asString()).isEqualTo("leaderboard");
+                assertThat(update.get("leaderboard").get(0).get("name").asString()).isEqualTo("Mira");
+                assertThat(update.get("leaderboard").get(0).get("points").asInt()).isEqualTo(10);
+            } finally {
+                socket.abort();
+            }
+        }
+    }
+
     private ResultActions score() throws Exception {
         return mvc.perform(get(read + "/score").with(user("fan"))).andExpect(status().isOk());
     }
