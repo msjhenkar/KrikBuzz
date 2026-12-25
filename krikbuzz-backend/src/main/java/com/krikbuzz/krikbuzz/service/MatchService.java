@@ -32,6 +32,7 @@ import static org.springframework.http.HttpStatus.*;
 @Transactional(readOnly = true)
 public class MatchService {
     private static final Set<String> STATUSES = Set.of("scheduled", "live", "completed", "abandoned");
+    private final com.krikbuzz.krikbuzz.realtime.ScoreEventPublisher events;
     private final MatchRepository matches;
     private final InningsRepository innings;
     private final MatchRunRepository runs;
@@ -156,6 +157,7 @@ public class MatchService {
         }
         match.setStatus(next);
         run.setStatus(next);
+        events.scoreChanged(publicId);
         return response(match, run.getWinnerTeam());
     }
 

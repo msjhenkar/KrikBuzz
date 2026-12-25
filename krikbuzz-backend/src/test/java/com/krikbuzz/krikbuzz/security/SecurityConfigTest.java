@@ -58,7 +58,7 @@ class SecurityConfigTest {
 
     @RestController
     static class ProbeController {
-        @RequestMapping({"/api/auth/other",
+        @RequestMapping({"/ws", "/api/auth/other",
                 "/api/me", "/api/admin", "/api/admin/matches/1"})
         String probe(Principal principal) {
             return principal == null ? "public" : principal.getName();
@@ -70,6 +70,13 @@ class SecurityConfigTest {
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
         registry.add("JWT_SECRET", () -> Base64.getEncoder().encodeToString(bytes));
+    }
+
+    @Test
+    void onlyHandshakeGetIsPublicUnderWs() throws Exception {
+        mvc.perform(get("/ws")).andExpect(status().isOk());
+        mvc.perform(post("/ws")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/ws/other")).andExpect(status().isUnauthorized());
     }
 
     @Autowired JwtService tokens;

@@ -46,6 +46,13 @@ Run fields default to zero. Examples below are independent delivery bodies.
 - Supply a new eligible batter on a wicket unless the innings ends. Innings end at the over limit, at ten wickets or one fewer wicket than the squad size, whichever comes first, or when the target is reached.
 - The engine records a win or a tie automatically. A tie has a completed status and no winner. An admin can abandon a match using the match status endpoint. Super overs, revised targets and manual corrections are outside this workflow.
 
+## Live notifications
+
+Connect to /ws with STOMP and send Authorization: Bearer <JWT> in CONNECT.
+Subscribe to /topic/matches/{publicId}/score. After each committed change the
+broker sends {"type":"SCORE_CHANGED","publicId":"..."}. Refresh the score on
+subscription, on notification and after reconnect. The broker is local to one server.
+
 ## Read or resume
 
 - `GET /api/matches/{publicId}/score` returns the score, batting pair, current bowler, target, free-hit flag and match result.

@@ -44,6 +44,36 @@ class ScoringPostgresIntegrationTest {
 
     @Autowired JsonMapper json;
 
+    @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("brokerChannel")
+    org.springframework.messaging.support.AbstractMessageChannel broker;
+
+    @Test
+    void onlyCommittedChangesReachTheMatchTopic() throws Exception {
+        fixture(1);
+        var messages = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var listener = new org.springframework.messaging.support.ChannelInterceptor() {
+            @Override
+            public org.springframework.messaging.Message<?> preSend(org.springframework.messaging.Message<?> message,
+                    org.springframework.messaging.MessageChannel channel) {
+                if (("/topic/matches/" + id + "/score").equals(message.getHeaders().get("simpDestination"))) {
+                    messages.add(new String((byte[]) message.getPayload(), java.nio.charset.StandardCharsets.UTF_8));
+                }
+                return message;
+            }
+        };
+        broker.addInterceptor(listener);
+        try {
+            open(home, a, b);
+            ball(0, x, "batRuns", 4).andExpect(status().isCreated());
+            ball(0, x).andExpect(status().isConflict());
+            score();
+            assertThat(messages).hasSize(2).allMatch(m -> m.contains("SCORE_CHANGED") && m.contains(id));
+        } finally {
+            broker.removeInterceptor(listener);
+        }
+    }
+
     private final String id = UUID.randomUUID().toString();
     private final String admin = "/api/admin/matches/" + id;
     private final String read = "/api/matches/" + id;

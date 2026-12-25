@@ -20,7 +20,8 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationEntryPoint entryPoint,
-            JwtAccessDeniedHandler deniedHandler) {
+            JwtAccessDeniedHandler deniedHandler,
+            JwtAuthenticationConverter roleConverter) {
         return http
                 // Authentication uses an explicit Bearer header, never a browser session cookie.
                 .csrf(AbstractHttpConfigurer::disable)
@@ -31,6 +32,8 @@ public class SecurityConfig {
                         .accessDeniedHandler(deniedHandler))
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        // Browser clients supply their bearer token on STOMP CONNECT.
+                        .requestMatchers(HttpMethod.GET, "/ws").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login").permitAll()
                         .requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
@@ -38,11 +41,12 @@ public class SecurityConfig {
                 .oauth2ResourceServer(resource -> resource
                         .authenticationEntryPoint(entryPoint)
                         .accessDeniedHandler(deniedHandler)
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(roleConverter())))
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(roleConverter)))
                 .build();
     }
 
-    private JwtAuthenticationConverter roleConverter() {
+    @Bean
+    public JwtAuthenticationConverter roleConverter() {
         var roles = new JwtGrantedAuthoritiesConverter();
         roles.setAuthoritiesClaimName("role");
         roles.setAuthorityPrefix("ROLE_");

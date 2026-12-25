@@ -20,6 +20,7 @@ import static org.springframework.http.HttpStatus.*;
 @RequiredArgsConstructor
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class ScoringService {
+    private final com.krikbuzz.krikbuzz.realtime.ScoreEventPublisher events;
     private final MatchRepository matches;
     private final MatchRunRepository runs;
     private final InningsRepository innings;
@@ -115,6 +116,7 @@ public class ScoringService {
         current.setStartedAt(Instant.now());
         innings.saveAndFlush(current);
         overFor(current, 1);
+        events.scoreChanged(publicId);
         return snapshot(match, run);
     }
 
@@ -197,6 +199,7 @@ public class ScoringService {
             DeliveryRules.advance(current, request, replacement, overFinished);
             if (overFinished) overFor(current, number + 1);
         }
+        events.scoreChanged(publicId);
         return snapshot(match, run);
     }
 
