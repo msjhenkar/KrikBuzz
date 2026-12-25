@@ -313,6 +313,11 @@ class ScoringPostgresIntegrationTest {
         assertThat(db.queryForObject("select status from overs where innings_id=? and over_number=1",
                 String.class, innings)).isEqualTo("COMPLETED");
         mvc.perform(get(read).with(user("fan"))).andExpect(jsonPath("$.winnerTeamId").value((int) home));
+        mvc.perform(get("/api/players/" + a + "/stats").with(user("fan")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.runs").value(4))
+                .andExpect(jsonPath("$.ballsFaced").value(6))
+                .andExpect(jsonPath("$.wickets").value(1))
+                .andExpect(jsonPath("$.runsConceded").value(1));
     }
 
     @Test
