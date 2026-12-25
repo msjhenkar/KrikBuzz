@@ -38,6 +38,11 @@ public class ScoringController {
         return scoring.superOver(publicId, expectedSeq, request);
     }
 
+    @PatchMapping("/api/admin/matches/{publicId}/chase")
+    public LiveScore revise(@PathVariable String publicId, @Valid @RequestBody ChaseRevision request) {
+        return scoring.revise(publicId, request);
+    }
+
     @PostMapping("/api/admin/matches/{publicId}/innings")
     @ResponseStatus(HttpStatus.CREATED)
     public LiveScore start(@PathVariable String publicId, @Valid @RequestBody StartInningsRequest request) {

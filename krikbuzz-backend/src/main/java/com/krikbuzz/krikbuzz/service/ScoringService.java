@@ -311,6 +311,34 @@ public class ScoringService {
         return snapshot(run.getMatch(), run);
     }
 
+    @Transactional
+    public LiveScore revise(String publicId, ChaseRevision request) {
+        MatchRun run = lockLive(publicId);
+        Match match = run.getMatch();
+        var list = innings.findByMatchRunIdOrderByInningsNumber(run.getId());
+        if (match.getLastSeq() != request.expectedSeq() || list.size() != 2
+                || !"live".equals(list.getLast().getStatus())) {
+            throw new ResponseStatusException(CONFLICT, "Refresh the live regulation chase");
+        }
+        Innings chase = list.getLast();
+        Ball latest = last(chase);
+        long used = latest == null ? 0 : latest.getLegalBallsAfter();
+        if (request.ballLimit() < used || request.ballLimit() > 6L * match.getOversPerInnings()) {
+            throw new ResponseStatusException(BAD_REQUEST, "Invalid chase allocation");
+        }
+        chase.setTarget(request.targetFor(last(list.getFirst()).getScoreAfter()));
+        chase.setBallLimit(request.ballLimit());
+        chase.setRevised(true);
+        if (latest != null && (used == request.ballLimit() || latest.getScoreAfter() >= chase.getTarget())) {
+            boolean home = "home".equals(chase.getBattingSide());
+            finish(chase, latest, home ? match.getHomeTeam() : match.getAwayTeam(),
+                    home ? match.getAwayTeam() : match.getHomeTeam(), latest.getScoreAfter() >= chase.getTarget());
+        }
+        advanceCursor(match);
+        events.scoreChanged(publicId);
+        return snapshot(match, run);
+    }
+
     private Ball last(Innings current) {
         return balls.findFirstByOver_Innings_IdOrderBySeqDesc(current.getId()).orElse(null);
     }

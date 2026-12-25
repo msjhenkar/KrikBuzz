@@ -45,6 +45,26 @@ class ScoringPostgresIntegrationTest {
     @Autowired JsonMapper json;
 
     @Test
+    void reviseChaseFromResourcesAndUndoWinningDelivery() throws Exception {
+        fixture(1);
+        open(home, a, b);
+        ball(0, x, "batRuns", 4).andExpect(status().isCreated());
+        for (int n=1; n<6; n++) ball(n, x).andExpect(status().isCreated());
+        open(away, x, y);
+        mvc.perform(patch(admin + "/chase").with(user("admin").roles("ADMIN"))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsString(Map.of("expectedSeq", 6,
+                        "ballLimit", 3, "firstResources", 10, "chaseResources", 5))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.innings[1].target").value(3));
+        ball(7, a, "batRuns", 4).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.winnerTeamId").value(away));
+        mvc.perform(post(admin + "/innings/" + innings + "/undo?expectedSeq=8")
+                .with(user("admin").roles("ADMIN"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("live")).andExpect(jsonPath("$.winnerTeamId").doesNotExist());
+        for (int n=9; n<12; n++) ball(n, a).andExpect(status().isCreated());
+        score().andExpect(jsonPath("$.winnerTeamId").value(home));
+    }
+
+    @Test
     void undoRestoresFreeHitAndNeverReusesACursor() throws Exception {
         fixture(1);
         open(home, a, b);
