@@ -4,10 +4,14 @@ import com.krikbuzz.krikbuzz.entity.Ball;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.repository.Repository;
 
 public interface BallRepository extends Repository<Ball, Long> {
     Ball save(Ball ball);
+
+    @EntityGraph(attributePaths = {"over", "striker", "nonStriker", "bowler", "dismissedPlayer"})
+    List<Ball> findByOver_Innings_IdOrderBySeqAsc(Long inningsId);
 
     Optional<Ball> findFirstByOver_Innings_IdOrderBySeqDesc(Long inningsId);
 

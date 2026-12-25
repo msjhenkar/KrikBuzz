@@ -104,6 +104,83 @@ class ScoringPostgresIntegrationTest {
     }
 
     @Test
+    void scorecardValidatesAccessAndShowsOpenersBeforeTheFirstBall() throws Exception {
+        fixture(2);
+        mvc.perform(get(read + "/scorecard")).andExpect(status().isUnauthorized());
+        mvc.perform(get(read + "/scorecard").with(user("fan")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.innings").isEmpty());
+        open(home, a, b);
+        String path = read + "/innings/" + innings + "/scorecard";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).with(user("fan").roles("FAN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.batting.length()").value(2))
+                .andExpect(jsonPath("$.batting[0].batter.name").value("Alpha"))
+                .andExpect(jsonPath("$.batting[0].strikeRate").doesNotExist())
+                .andExpect(jsonPath("$.yetToBat.length()").value(2))
+                .andExpect(jsonPath("$.partnerships[0].runs").value(0))
+                .andExpect(jsonPath("$.overSummaries").isEmpty());
+        mvc.perform(get(read + "/innings/0/scorecard").with(user("fan"))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/matches/demo/innings/" + innings + "/scorecard").with(user("fan")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/matches/missing/scorecard").with(user("fan"))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void scorecardSeparatesBowlerChargesPartnershipsAndRunOuts() throws Exception {
+        fixture(2);
+        open(home, a, b);
+        ball(0, x, "wides", 1).andExpect(status().isCreated());
+        ball(1, x, "noBalls", 1, "batRuns", 4).andExpect(status().isCreated());
+        ball(2, x, "batRuns", 1).andExpect(status().isCreated());
+        ball(3, x, "byes", 2).andExpect(status().isCreated());
+        ball(4, x, "legByes", 2, "penaltyRuns", 5).andExpect(status().isCreated());
+        ball(5, x, "wicketType", "RUN_OUT", "dismissedPlayerId", a, "nextBatterId", c)
+                .andExpect(status().isCreated());
+        String path = read + "/innings/" + innings + "/scorecard";
+        mvc.perform(get(path).with(user("fan"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.runs").value(16))
+                .andExpect(jsonPath("$.overs").value("0.4"))
+                .andExpect(jsonPath("$.runRate").value(24.0))
+                .andExpect(jsonPath("$.extras.total").value(11))
+                .andExpect(jsonPath("$.batting[0].runs").value(5))
+                .andExpect(jsonPath("$.batting[0].ballsFaced").value(2))
+                .andExpect(jsonPath("$.batting[0].strikeRate").value(250.0))
+                .andExpect(jsonPath("$.batting[0].fours").value(1))
+                .andExpect(jsonPath("$.batting[0].out").value(true))
+                .andExpect(jsonPath("$.batting[2].ballsFaced").value(0))
+                .andExpect(jsonPath("$.bowling[0].runsConceded").value(7))
+                .andExpect(jsonPath("$.bowling[0].economy").value(10.5))
+                .andExpect(jsonPath("$.bowling[0].wickets").value(0))
+                .andExpect(jsonPath("$.partnerships[0].runs").value(16))
+                .andExpect(jsonPath("$.partnerships[0].firstRuns").value(5))
+                .andExpect(jsonPath("$.partnerships[1].unbroken").value(true))
+                .andExpect(jsonPath("$.fallOfWickets[0].batter.id").value((int) a))
+                .andExpect(jsonPath("$.fallOfWickets[0].score").value(16))
+                .andExpect(jsonPath("$.fallOfWickets[0].creditedBowlerId").doesNotExist())
+                .andExpect(jsonPath("$.overSummaries[0].deliveries").value(6))
+                .andExpect(jsonPath("$.overSummaries[0].status").value("IN_PROGRESS"));
+        ball(6, x, "wicketType", "BOWLED", "dismissedPlayerId", b, "nextBatterId", d)
+                .andExpect(status().isCreated());
+        ball(7, x, "batRuns", 6).andExpect(status().isCreated());
+        for (int i = 8; i < 14; i++) ball(i, y).andExpect(status().isCreated());
+        open(away, x, y);
+        ball(14, a, "wicketType", "CAUGHT", "dismissedPlayerId", x).andExpect(status().isCreated());
+        mvc.perform(get(read + "/scorecard").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lastSeq").value(15))
+                .andExpect(jsonPath("$.winnerTeamId").value((int) home))
+                .andExpect(jsonPath("$.innings[0].batting[3].sixes").value(1))
+                .andExpect(jsonPath("$.innings[0].bowling[0].wickets").value(1))
+                .andExpect(jsonPath("$.innings[0].bowling[1].maidens").value(1))
+                .andExpect(jsonPath("$.innings[0].fallOfWickets[1].creditedBowlerId").value((int) x))
+                .andExpect(jsonPath("$.innings[0].overSummaries[0].scoreAfter").value(22))
+                .andExpect(jsonPath("$.innings[0].overSummaries[1].maiden").value(true))
+                .andExpect(jsonPath("$.innings[1].target").value(23))
+                .andExpect(jsonPath("$.innings[1].bowling[0].maidens").value(0))
+                .andExpect(jsonPath("$.innings[1].partnerships.length()").value(1));
+    }
+
+    @Test
     void extrasFreeHitsWicketsRotationAndChase() throws Exception {
         fixture(2);
         open(home, a, b);
