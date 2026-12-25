@@ -25,6 +25,12 @@ public class ScoringController {
         return scoring.history(publicId, after, limit);
     }
 
+    @PostMapping("/api/admin/matches/{publicId}/innings/{inningsId}/undo")
+    public LiveScore undo(@PathVariable String publicId, @PathVariable Long inningsId,
+                          @RequestParam long expectedSeq) {
+        return scoring.undo(publicId, inningsId, expectedSeq);
+    }
+
     @PostMapping("/api/admin/matches/{publicId}/innings")
     @ResponseStatus(HttpStatus.CREATED)
     public LiveScore start(@PathVariable String publicId, @Valid @RequestBody StartInningsRequest request) {

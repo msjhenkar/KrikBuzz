@@ -164,6 +164,7 @@ public class ScoringService {
         }
         Ball ball = new Ball();
         ball.setOver(over);
+        ball.setFreeHitBefore(current.isFreeHit());
         ball.setSequenceNumber(sameOver ? previous.getSequenceNumber() + 1 : 1);
         ball.setStriker(current.getStriker());
         ball.setNonStriker(current.getNonStriker());
@@ -228,6 +229,62 @@ public class ScoringService {
         else if (ball.getScoreAfter() < current.getTarget() - 1L) run.setWinnerTeam(bowling);
     }
 
+    private final TeamRepository teams;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
+
+    private MatchRun editable(String publicId, long expectedSeq) {
+        Match match = matches.lockByPublicId(publicId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Match not found"));
+        if (match.getLastSeq() != expectedSeq || !List.of("live", "completed").contains(match.getStatus())) {
+            throw new ResponseStatusException(CONFLICT, "Refresh the match before editing");
+        }
+        MatchRun run = runs.findFirstByMatch_IdOrderByRunNumberDesc(match.getId()).orElseThrow();
+        if ("completed".equals(match.getStatus())) {
+            var ids = List.of(match.getHomeTeam().getId(), match.getAwayTeam().getId());
+            teams.lockForScheduling(ids);
+            if (matches.hasLiveMatch(ids)) throw new ResponseStatusException(CONFLICT, "Team already live");
+            match.setStatus("live");
+            run.setStatus("live");
+            run.setEndedAt(null);
+            run.setWinnerTeam(null);
+        }
+        return run;
+    }
+
+    private void advanceCursor(Match match) {
+        em.flush();
+        db.update("update matches set last_seq=last_seq+1 where id=?", match.getId());
+        em.refresh(match);
+    }
+
+    @Transactional
+    public LiveScore undo(String publicId, Long inningsId, long expectedSeq) {
+        MatchRun run = editable(publicId, expectedSeq);
+        var list = innings.findByMatchRunIdOrderByInningsNumber(run.getId());
+        if (list.isEmpty() || !list.getLast().getId().equals(inningsId)) {
+            throw new ResponseStatusException(CONFLICT, "Only the latest innings can be edited");
+        }
+        Innings current = list.getLast();
+        Ball ball = last(current);
+        if (ball == null) throw new ResponseStatusException(CONFLICT, "No delivery to undo");
+        db.update("insert into withdrawn_balls(ball_id) values (?)", ball.getId());
+        boolean empty = balls.findByOverIdOrderBySequenceNumber(ball.getOver().getId()).isEmpty();
+        db.update("""
+                update overs set status=case when ? then 'UPCOMING' else 'IN_PROGRESS' end,
+                completed_at=null, result_bucket=null,
+                bowler_id=case when ? then null else bowler_id end,
+                started_at=case when ? then null else started_at end where id=?
+                """, empty, empty, empty, ball.getOver().getId());
+        current.setStatus("live");
+        current.setEndedAt(null);
+        current.setStriker(ball.getStriker());
+        current.setNonStriker(ball.getNonStriker());
+        current.setFreeHit(ball.isFreeHitBefore());
+        advanceCursor(run.getMatch());
+        events.scoreChanged(publicId);
+        return snapshot(run.getMatch(), run);
+    }
+
     private Ball last(Innings current) {
         return balls.findFirstByOver_Innings_IdOrderBySeqDesc(current.getId()).orElse(null);
     }
@@ -250,6 +307,6 @@ public class ScoringService {
                 current.getStatus(), current.getTarget(), ball == null ? 0 : ball.getScoreAfter(),
                 ball == null ? 0 : ball.getWicketsAfter(), legal, legal / 6 + "." + legal % 6,
                 active ? current.getStriker().getId() : null, active ? current.getNonStriker().getId() : null,
-                active && midOver ? ball.getBowler().getId() : null, active && current.isFreeHit());
+                active && midOver ? ball.getBowler().getId() : null, active && current.isFreeHit(), current.getBallLimit(), current.isRevised());
     }
 }

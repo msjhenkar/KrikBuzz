@@ -44,7 +44,7 @@ Run fields default to zero. Examples below are independent delivery bodies.
 - Strike changes on odd completed runs and again after six legal deliveries. Automatic extras and penalties do not change ends. Keep the same bowler throughout the over and change bowler for the next one.
 - Supported dismissals are `BOWLED`, `CAUGHT`, `LBW`, `STUMPED`, `HIT_WICKET` and `RUN_OUT`. Only run-outs are supported on a no-ball or free hit. A wide during a free hit carries it forward. For run-outs, ends are inferred from completed runs. Crossing during an unfinished run is not tracked.
 - Supply a new eligible batter on a wicket unless the innings ends. Innings end at the over limit, at ten wickets or one fewer wicket than the squad size, whichever comes first, or when the target is reached.
-- The engine records a win or a tie automatically. A tie has a completed status and no winner. An admin can abandon a match using the match status endpoint. Super overs, revised targets and manual corrections are outside this workflow.
+- The engine records a win or a tie automatically. A tie has a completed status and no winner. An admin can abandon a match using the match status endpoint. For corrections use the undo workflow below.
 
 ## Live notifications
 
@@ -74,3 +74,12 @@ Each innings contains batting figures, remaining squad members, bowling figures,
 - Bowlers concede bat runs, wides and no-ball awards. Byes, leg-byes and penalties still count toward team and partnership runs. Run-outs count toward team wickets only.
 - Run rate and economy use six legal balls per over. Rates are rounded to two decimal places and are null when the denominator is zero. A maiden requires six legal deliveries and no runs charged to the bowler.
 - Partnerships include the wicket delivery and use legal balls for their length. An unbroken stand can remain at innings end. The scorecard displays player names from the current player records and eligibility from the saved match squad.
+
+## Corrections
+
+Admin POST /api/admin/matches/{publicId}/innings/{inningsId}/undo?expectedSeq=2
+withdraws the last active ball of the latest innings. Repeat to rewind further
+within that innings, then submit corrected balls normally. A completed result
+reopens if both teams are available. Original deliveries remain in the audit
+history. Refresh the entire delivery list after a correction. lastSeq can have
+gaps and can exceed the last visible delivery sequence.

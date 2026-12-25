@@ -44,6 +44,28 @@ class ScoringPostgresIntegrationTest {
 
     @Autowired JsonMapper json;
 
+    @Test
+    void undoRestoresFreeHitAndNeverReusesACursor() throws Exception {
+        fixture(1);
+        open(home, a, b);
+        ball(0, x, "noBalls", 1).andExpect(status().isCreated());
+        ball(1, x, "batRuns", 1).andExpect(status().isCreated());
+        String url = admin + "/innings/" + innings + "/undo?expectedSeq=2";
+        mvc.perform(post(url).with(user("fan"))).andExpect(status().isForbidden());
+        mvc.perform(post(url).with(user("admin").roles("ADMIN"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastSeq").value(3))
+                .andExpect(jsonPath("$.innings[0].freeHit").value(true))
+                .andExpect(jsonPath("$.innings[0].strikerId").value(a));
+        mvc.perform(post(url).with(user("admin").roles("ADMIN"))).andExpect(status().isConflict());
+        ball(3, x, "batRuns", 4).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.innings[0].runs").value(5));
+        mvc.perform(get(read + "/scorecard").with(user("fan")))
+                .andExpect(jsonPath("$.innings[0].runs").value(5));
+        mvc.perform(get(read + "/balls").with(user("fan")))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[1].seq").value(4));
+    }
+
     @Autowired
     @org.springframework.beans.factory.annotation.Qualifier("brokerChannel")
     org.springframework.messaging.support.AbstractMessageChannel broker;
