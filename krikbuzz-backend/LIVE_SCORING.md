@@ -83,3 +83,50 @@ within that innings, then submit corrected balls normally. A completed result
 reopens if both teams are available. Original deliveries remain in the audit
 history. Refresh the entire delivery list after a correction. lastSeq can have
 gaps and can exceed the last visible delivery sequence.
+
+## Super overs
+
+After a completed tie, an admin can POST /api/admin/matches/{publicId}/super-overs?expectedSeq=7
+with the same three fields as the innings start request. The last chasing team bats
+first. Start the reply via the normal innings route. Each team gets six legal
+balls or two wickets, subject to squad size. Repeat for another tie. Select
+players according to competition-specific eligibility rules. The API checks
+squad membership and allows reuse between rounds.
+
+## Rain interruptions
+
+Admin PATCH /api/admin/matches/{publicId}/chase applies to the active second innings.
+Use the total revised allocation in legal balls, including balls already bowled.
+For example, to apply a target issued by the match officials, send
+
+```json
+{"expectedSeq":86,"ballLimit":90,"target":125}
+```
+
+For Standard D/L, supply the two total available resource percentages instead.
+Use the [ICC Standard Edition resource tables](https://images.icc-cricket.com/image/upload/prd/orlbya4cqyhqaceje3b2.pdf)
+to account for interruptions. Include g50 when the second team has greater resources.
+The server calculates the target from these values. Use the explicit target field
+for a professional DLS result calculated by officials.
+
+```json
+{"expectedSeq":86,"ballLimit":90,"firstResources":56.6,"chaseResources":45.2}
+```
+
+Refresh lastSeq after a revision or super-over start. A revision may decide the match immediately.
+
+## Competition statistics
+
+Authenticated GET routes
+
+- /api/players/{id}/stats returns career figures for completed matches where
+  the player appeared at the crease or bowled. Undefined averages are null.
+- /api/tournaments/{id}/leaderboards?limit=10 ranks batters by runs then
+  strike rate and bowlers by wickets then economy. Limit is 1 through 100.
+- /api/tournaments/{id}/standings includes scheduled teams, awards two points
+  for wins and one for ties or abandonment, then sorts by points, NRR, wins and ID.
+  Aggregate NRR counts the full allocation for all-out teams. Revised games
+  credit the first team with target minus one over the revised allocation.
+  Abandonments contribute no runs or balls.
+
+Super overs determine the winner but do not contribute individual figures or NRR.
