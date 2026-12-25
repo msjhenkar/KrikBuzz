@@ -29,6 +29,24 @@ public class StatisticsController {
             from players p left join player_figures f on p.id=f.player_id
             """;
 
+    @GetMapping("/api/tournaments/{id}/leaderboards")
+    public Map<String,List<Map<String,Object>>> leaders(@PathVariable long id,
+                                                         @RequestParam(defaultValue="10") int limit) {
+        if (limit < 1 || limit > 100) throw new ResponseStatusException(BAD_REQUEST, "Limit must be 1-100");
+        requireTournament(id);
+        String base = FIGURES + " where f.tournament_id=? group by p.id ";
+        return Map.of("batting", db.queryForList(base +
+                        "having bool_or(batted) order by runs desc, \"strikeRate\" desc nulls last,p.id limit ?", id, limit),
+                "bowling", db.queryForList(base +
+                        "having sum(bowled)>0 or sum(conceded)>0 or sum(wickets)>0 " +
+                        "order by wickets desc, economy nulls last,p.id limit ?", id, limit));
+    }
+
+    private void requireTournament(long id) {
+        if (!Boolean.TRUE.equals(db.queryForObject("select exists(select from tournaments where id=?)",
+                Boolean.class, id))) throw new ResponseStatusException(NOT_FOUND, "Tournament not found");
+    }
+
     @GetMapping("/api/players/{id}/stats")
     public Map<String,Object> career(@PathVariable long id) {
         return db.queryForList(FIGURES + " where p.id=? group by p.id", id).stream().findFirst()

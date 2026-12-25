@@ -302,6 +302,8 @@ class ScoringPostgresIntegrationTest {
     @Test
     void defendingSideWinsAndPartialOverCloses() throws Exception {
         fixture(1);
+        long tournament = db.queryForObject("insert into tournaments(name) values (?) returning id", Long.class, id);
+        db.update("update matches set tournament_id=? where public_id=?", tournament, id);
         open(home, a, b);
         ball(0, x, "batRuns", 4).andExpect(status().isCreated());
         for (int i = 1; i < 6; i++) ball(i, x).andExpect(status().isCreated());
@@ -313,6 +315,9 @@ class ScoringPostgresIntegrationTest {
         assertThat(db.queryForObject("select status from overs where innings_id=? and over_number=1",
                 String.class, innings)).isEqualTo("COMPLETED");
         mvc.perform(get(read).with(user("fan"))).andExpect(jsonPath("$.winnerTeamId").value((int) home));
+        mvc.perform(get("/api/tournaments/" + tournament + "/leaderboards?limit=1").with(user("fan")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batting[0].playerId").value(a))
+                .andExpect(jsonPath("$.bowling[0].playerId").value(a));
         mvc.perform(get("/api/players/" + a + "/stats").with(user("fan")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.runs").value(4))
                 .andExpect(jsonPath("$.ballsFaced").value(6))
