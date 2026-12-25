@@ -31,6 +31,13 @@ public class ScoringController {
         return scoring.undo(publicId, inningsId, expectedSeq);
     }
 
+    @PostMapping("/api/admin/matches/{publicId}/super-overs")
+    @ResponseStatus(HttpStatus.CREATED)
+    public LiveScore superOver(@PathVariable String publicId, @RequestParam long expectedSeq,
+                               @Valid @RequestBody StartInningsRequest request) {
+        return scoring.superOver(publicId, expectedSeq, request);
+    }
+
     @PostMapping("/api/admin/matches/{publicId}/innings")
     @ResponseStatus(HttpStatus.CREATED)
     public LiveScore start(@PathVariable String publicId, @Valid @RequestBody StartInningsRequest request) {

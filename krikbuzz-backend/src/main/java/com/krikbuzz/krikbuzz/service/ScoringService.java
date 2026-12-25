@@ -61,17 +61,37 @@ public class ScoringService {
 
     @Transactional
     public LiveScore start(String publicId, StartInningsRequest request) {
-        MatchRun run = lockLive(publicId);
+        return begin(lockLive(publicId), request, false);
+    }
+
+    @Transactional
+    public LiveScore superOver(String publicId, long expectedSeq, StartInningsRequest request) {
+        MatchRun run = editable(publicId, expectedSeq, true);
+        advanceCursor(run.getMatch());
+        return begin(run, request, true);
+    }
+
+    private LiveScore begin(MatchRun run, StartInningsRequest request, boolean tieBreak) {
         Match match = run.getMatch();
+        String publicId = match.getPublicId();
         var existing = innings.findByMatchRunIdOrderByInningsNumber(run.getId());
         String side = sideFor(match, request.battingTeamId());
         Innings current;
         Integer target = null;
-        if (existing.isEmpty()) {
+        if (tieBreak) {
+            if (existing.size() < 2 || existing.size() % 2 != 0 || last(existing.getLast()) == null
+                    || !"completed".equals(existing.getLast().getStatus())) {
+                throw new ResponseStatusException(CONFLICT, "Complete both innings first");
+            }
+            if (!side.equals(existing.getLast().getBattingSide())) {
+                throw new ResponseStatusException(BAD_REQUEST, "The chasing side bats first in the super over");
+            }
+            current = new Innings();
+        } else if (existing.isEmpty()) {
             current = new Innings();
         } else {
-            Innings first = existing.get(0);
-            if (existing.size() > 1) {
+            Innings first = existing.getLast();
+            if (existing.size() % 2 == 0) {
                 throw new ResponseStatusException(CONFLICT, "Second innings already started");
             }
             if ("completed".equals(first.getStatus())) {
@@ -89,7 +109,7 @@ public class ScoringService {
                 current = first;
             }
         }
-        if (target == null) {
+        if (target == null && !tieBreak) {
             try {
                 squads.snapshot(run.getId(), match.getHomeTeam().getId(), match.getAwayTeam().getId());
             } catch (DuplicateKeyException ex) {
@@ -107,7 +127,9 @@ public class ScoringService {
         }
         current.setMatch(match);
         current.setMatchRun(run);
-        current.setInningsNumber(target == null ? 1 : 2);
+        int number = current.getId() == null ? existing.size() + 1 : 1;
+        current.setInningsNumber(number);
+        current.setBallLimit(number > 2 ? 6 : 6 * match.getOversPerInnings());
         current.setBattingSide(side);
         current.setTarget(target);
         current.setStriker(players.getReferenceById(request.strikerId()));
@@ -187,8 +209,9 @@ public class ScoringService {
         if (chased && request.dismissedPlayerId() != null) {
             throw new ResponseStatusException(BAD_REQUEST, "A wicket cannot follow the winning run");
         }
-        boolean finished = chased || ball.getLegalBallsAfter() >= 6L * match.getOversPerInnings()
-                || ball.getWicketsAfter() >= Math.min(10, squad.size() - 1);
+        boolean finished = chased || ball.getLegalBallsAfter() >=
+                (current.getBallLimit() == null ? 6L * match.getOversPerInnings() : current.getBallLimit())
+                || ball.getWicketsAfter() >= Math.min(current.getInningsNumber() > 2 ? 2 : 10, squad.size() - 1);
         boolean overFinished = ball.isLegal() && ball.getLegalBallsAfter() % 6 == 0;
         if (finished) {
             if (request.nextBatterId() != null) {
@@ -232,13 +255,16 @@ public class ScoringService {
     private final TeamRepository teams;
     private final org.springframework.jdbc.core.JdbcTemplate db;
 
-    private MatchRun editable(String publicId, long expectedSeq) {
+    private MatchRun editable(String publicId, long expectedSeq, boolean tieBreak) {
         Match match = matches.lockByPublicId(publicId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Match not found"));
         if (match.getLastSeq() != expectedSeq || !List.of("live", "completed").contains(match.getStatus())) {
             throw new ResponseStatusException(CONFLICT, "Refresh the match before editing");
         }
         MatchRun run = runs.findFirstByMatch_IdOrderByRunNumberDesc(match.getId()).orElseThrow();
+        if (tieBreak && (!"completed".equals(match.getStatus()) || run.getWinnerTeam() != null)) {
+            throw new ResponseStatusException(CONFLICT, "Super overs require a completed tie");
+        }
         if ("completed".equals(match.getStatus())) {
             var ids = List.of(match.getHomeTeam().getId(), match.getAwayTeam().getId());
             teams.lockForScheduling(ids);
@@ -259,7 +285,7 @@ public class ScoringService {
 
     @Transactional
     public LiveScore undo(String publicId, Long inningsId, long expectedSeq) {
-        MatchRun run = editable(publicId, expectedSeq);
+        MatchRun run = editable(publicId, expectedSeq, false);
         var list = innings.findByMatchRunIdOrderByInningsNumber(run.getId());
         if (list.isEmpty() || !list.getLast().getId().equals(inningsId)) {
             throw new ResponseStatusException(CONFLICT, "Only the latest innings can be edited");

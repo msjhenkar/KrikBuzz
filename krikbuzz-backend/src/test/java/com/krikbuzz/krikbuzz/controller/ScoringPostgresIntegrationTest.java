@@ -350,5 +350,14 @@ class ScoringPostgresIntegrationTest {
         score().andExpect(jsonPath("$.status").value("completed"))
                 .andExpect(jsonPath("$.winnerTeamId").doesNotExist())
                 .andExpect(jsonPath("$.lastSeq").value(7));
+        var result = mvc.perform(post(admin + "/super-overs?expectedSeq=7").with(user("admin").roles("ADMIN"))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                        "battingTeamId", away, "strikerId", x, "nonStrikerId", y))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        innings = json.readTree(result).get("innings").get(2).get("inningsId").asLong();
+        ball(8, a, "dismissedPlayerId", x, "wicketType", "BOWLED").andExpect(status().isCreated());
+        open(home, a, b);
+        ball(9, x, "batRuns", 1).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.winnerTeamId").value(home));
     }
 }
