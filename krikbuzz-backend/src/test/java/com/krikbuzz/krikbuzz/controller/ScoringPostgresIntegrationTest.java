@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "krikbuzz.simulator.enabled=true",
+        "krikbuzz.moderation.url=", "krikbuzz.moderation.model=", "krikbuzz.moderation.api-key=",
         "spring.flyway.user=${SPRING_DATASOURCE_USERNAME}",
         "spring.flyway.password=${SPRING_DATASOURCE_PASSWORD}",
         "spring.datasource.url=jdbc:postgresql://127.0.0.1:${KRIKBUZZ_AUTH_TEST_PORT}/postgres",
@@ -258,6 +259,95 @@ class ScoringPostgresIntegrationTest {
                 .content(json.writeValueAsString(request))).andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return "Bearer " + json.readTree(body).get("token").asString();
+    }
+
+    private ResultActions chat(String token, String text) throws Exception {
+        return mvc.perform(post(read + "/chat").header("Authorization", token)
+                .contentType(APPLICATION_JSON).content(json.writeValueAsString(Map.of("text", text))));
+    }
+
+    @Test
+    void chatRequiresAFanAndRejectsInvalidOrAbusiveMessages() throws Exception {
+        fixture(1);
+        var token = fanToken("Mira");
+        mvc.perform(post(read + "/chat")).andExpect(status().isUnauthorized());
+        mvc.perform(post(read + "/chat").with(user("admin").roles("ADMIN"))).andExpect(status().isForbidden());
+        chat(token, "  ").andExpect(status().isBadRequest());
+        chat(token, "x".repeat(501)).andExpect(status().isBadRequest());
+        chat(token, "you are worthless").andExpect(status().isUnprocessableEntity());
+        mvc.perform(get(read + "/chat")).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get(read + "/chat?since=-1")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/matches/unknown/chat")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void chatRateLimitAppliesToParallelRequestsWithoutAffectingOtherFans() throws Exception {
+        fixture(1);
+        var token = fanToken("Mira");
+        var other = fanToken("Ravi");
+        var barrier = new CyclicBarrier(7);
+        try (var pool = Executors.newFixedThreadPool(7)) {
+            var requests = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (int i = 0; i < 7; i++) {
+                requests.add(pool.submit(() -> {
+                    barrier.await(5, TimeUnit.SECONDS);
+                    return chat(token, "Good shot").andReturn().getResponse().getStatus();
+                }));
+            }
+            var statuses = new java.util.ArrayList<Integer>();
+            for (var request : requests) statuses.add(request.get(10, TimeUnit.SECONDS));
+            assertThat(statuses).containsExactlyInAnyOrder(201, 201, 201, 201, 201, 429, 429);
+        }
+        chat(token, "Again").andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
+        chat(other, "Nice!").andExpect(status().isCreated());
+        mvc.perform(get(read + "/chat")).andExpect(jsonPath("$.length()").value(6));
+    }
+
+    @Test
+    void chatSocketIsMatchScopedModeratedAndResumable() throws Exception {
+        fixture(1);
+        open(home, a, b);
+        var token = fanToken("Dev");
+        String url = "ws://127.0.0.1:" + port + "/ws?chat=true&matchId=" + id;
+        try (var client = java.net.http.HttpClient.newHttpClient()) {
+            var listener = new Listener();
+            var socket = client.newWebSocketBuilder().buildAsync(java.net.URI.create(url), listener)
+                    .get(5, TimeUnit.SECONDS);
+            long cursor;
+            try {
+                mvc.perform(post("/api/matches/demo/chat").header("Authorization", token)
+                        .contentType(APPLICATION_JSON).content("{\"text\":\"Another match\"}"))
+                        .andExpect(status().isCreated());
+                ball(0, x).andExpect(status().isCreated());
+                chat(token, "f.u.c.k you").andExpect(status().isUnprocessableEntity());
+                var body = chat(token, "  Great shot!  ").andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.text").value("Great shot!"))
+                        .andExpect(jsonPath("$.name").value("Dev")).andExpect(jsonPath("$.email").doesNotExist())
+                        .andReturn().getResponse().getContentAsString();
+                var message = json.readTree(listener.messages.poll(3, TimeUnit.SECONDS));
+                assertThat(message.get("type").asString()).isEqualTo("chat");
+                assertThat(message.get("matchId").asString()).isEqualTo(id);
+                assertThat(message.get("text").asString()).isEqualTo("Great shot!");
+                cursor = json.readTree(body).get("id").asLong();
+                assertThat(message.get("id").asLong()).isEqualTo(cursor);
+            } finally {
+                socket.abort();
+            }
+            chat(token, "Next over").andExpect(status().isCreated());
+            var reconnect = new Listener();
+            var resumed = client.newWebSocketBuilder().buildAsync(java.net.URI.create(url + "&since=" + cursor),
+                    reconnect).get(5, TimeUnit.SECONDS);
+            try {
+                assertThat(json.readTree(reconnect.messages.poll(3, TimeUnit.SECONDS)).get("text").asString())
+                        .isEqualTo("Next over");
+                mvc.perform(get(read + "/chat?since=" + cursor)).andExpect(jsonPath("$.length()").value(1))
+                        .andExpect(jsonPath("$[0].text").value("Next over"));
+                mvc.perform(get(read + "/chat?limit=1")).andExpect(jsonPath("$[0].text").value("Next over"));
+                mvc.perform(get(read + "/chat")).andExpect(jsonPath("$.length()").value(2));
+            } finally {
+                resumed.abort();
+            }
+        }
     }
 
     private ResultActions pick(String token, int number, int over, String bucket) throws Exception {

@@ -1,6 +1,7 @@
 package com.krikbuzz.krikbuzz.realtime;
 
 import com.krikbuzz.krikbuzz.service.PredictionService;
+import com.krikbuzz.krikbuzz.service.ChatService;
 import com.krikbuzz.krikbuzz.service.ScoringService;
 import java.io.IOException;
 import java.util.List;
@@ -20,6 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 @Slf4j
 public class BallSocket extends TextWebSocketHandler {
+    private final ChatService chat;
     private final PredictionService predictions;
     private final ScoringService scoring;
     private final JsonMapper json;
@@ -42,9 +44,17 @@ public class BallSocket extends TextWebSocketHandler {
     public synchronized void committed(ScoreChanged change) {
         var update = new Update();
         fans.values().forEach(fan -> {
-            if (fan.match.equals(change.publicId()) && (!fan.leaderboard || change.predictionsChanged())) {
+            if (!fan.chatStream && fan.match.equals(change.publicId()) && (!fan.leaderboard || change.predictionsChanged())) {
                 fan.signal(update);
             }
+        });
+    }
+
+    @TransactionalEventListener
+    public synchronized void published(ChatService.ChatPublished message) {
+        var update = new Update();
+        fans.values().forEach(fan -> {
+            if (fan.chatStream && fan.match.equals(message.matchId())) fan.signal(update);
         });
     }
 
@@ -66,12 +76,14 @@ public class BallSocket extends TextWebSocketHandler {
         final WebSocketSession session;
         final String match;
         final boolean leaderboard;
+        final boolean chatStream;
         final AtomicReference<Update> pending = new AtomicReference<>();
         final AtomicBoolean writing = new AtomicBoolean();
         long cursor;
 
         Fan(WebSocketSession session) {
             this.session = session;
+            chatStream = Boolean.TRUE.equals(session.getAttributes().get("chat"));
             leaderboard = Boolean.TRUE.equals(session.getAttributes().get("leaderboard"));
             match = (String) session.getAttributes().get("matchId");
             cursor = (long) session.getAttributes().get("since");
@@ -107,7 +119,7 @@ public class BallSocket extends TextWebSocketHandler {
                 }
             } catch (Exception failure) {
                 fans.remove(session.getId());
-                log.warn("Ball stream interrupted for {}", match, failure);
+                log.warn("Match stream interrupted for {}", match, failure);
                 try {
                     session.close(CloseStatus.SERVER_ERROR);
                 } catch (IOException ignored) {
@@ -120,6 +132,10 @@ public class BallSocket extends TextWebSocketHandler {
         }
 
         List<Frame> load(long since) {
+            if (chatStream) {
+                return chat.history(match, since, 100).stream()
+                        .map(message -> new Frame(message.id(), json.writeValueAsString(message))).toList();
+            }
             return scoring.history(match, since, 100).stream()
                     .map(ball -> new Frame(ball.seq(), json.writeValueAsString(ball))).toList();
         }

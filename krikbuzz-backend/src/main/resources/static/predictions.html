@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Over predictions ? Krikbuzz Live</title>
+<title>Over predictions and fan chat | Krikbuzz Live</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f2f4f8;color:#152342;font:16px/1.5 system-ui,sans-serif}
@@ -38,31 +38,62 @@ dialog{width:min(92%,390px);color:inherit}
 dialog::backdrop{background:#08132db3}
 form,label{display:grid;gap:10px}label[hidden],button[hidden]{display:none}
 input{min-width:0;width:100%}#error{color:#af2635}#switch,#close{border:0}
+#chat{margin-top:20px}
+#chatStatus{color:#006f58}
+#messages{max-height:320px;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+#messages article{border-top:1px solid #e4e9f0;padding:12px 0}
+#messages article:first-child{margin-top:14px}
+#messages strong{font-size:14px;color:#006f58}
+#messages time{font-size:12px;color:#586681;margin-left:10px}
+#messages p{white-space:pre-wrap}
+#chatEmpty{color:#586681;margin:18px 0}
+#compose{margin-top:16px;gap:6px}
+#compose label{font-weight:650;font-size:14px}
+.composer{display:flex;gap:8px}
+.composer input{flex:1}
+#chatHint,#chatNotice{font-size:13px;color:#475771}
+#chatNotice{color:#902a36}
+#newMessages{margin-top:8px;width:100%}
 </style>
 <main>
 <header><b>Krikbuzz <em>Live</em></b><button id="account">Sign in</button></header>
 <section class="hero">
-<div class="row"><small>India v Australia ? T20</small><small id="live" role="status">Connecting?</small></div>
+<div class="row"><small>India v Australia &middot; T20</small><small id="live" role="status">Connecting...</small></div>
 <h1 id="title">Predict the next over</h1>
 <p id="prompt">How many runs will the batting side score?</p>
 <div id="choices" role="group" aria-label="Predict runs including extras">
-<button disabled data-pick="0-5">0?5</button><button disabled data-pick="6-10">6?10</button><button disabled data-pick="11+">11+</button>
+<button disabled data-pick="0-5">0&ndash;5</button><button disabled data-pick="6-10">6&ndash;10</button><button disabled data-pick="11+">11+</button>
 </div>
 <p id="notice" role="status">One pick per over. Picks close on the first delivery.</p>
 </section>
-<p class="rules"><strong>10 pts</strong> for the right range ? <strong>3 pts</strong> for a neighbouring range</p>
+<p class="rules"><strong>10 pts</strong> for the right range &middot; <strong>3 pts</strong> for a neighbouring range</p>
 <section>
 <div class="row"><h2>Leaderboard</h2><button hidden id="previous">Last match</button></div>
 <table aria-label="Prediction rankings">
 <thead><tr><th>#</th><th>Fan</th><th>Correct</th><th>Points</th></tr></thead>
 <tbody id="rankings"></tbody>
 </table>
-<p id="empty">Loading standings?</p>
+<p id="empty">Loading standings...</p>
+</section>
+<section id="chat" aria-labelledby="chatTitle">
+<div class="row"><h2 id="chatTitle">Fan chat</h2><small id="chatStatus" role="status">Connecting...</small></div>
+<p id="chatEmpty">Be the first to comment on this match.</p>
+<div id="messages" role="log" aria-label="Approved fan messages" tabindex="0"></div>
+<button id="newMessages" hidden>Read new messages</button>
+<form id="compose">
+<label for="chatText">Your message</label>
+<div class="composer">
+<input id="chatText" placeholder="Talk about the match" maxlength="500" required autocomplete="off" aria-describedby="chatHint">
+<button id="send" class="primary" disabled>Send</button>
+</div>
+<p id="chatHint">Keep it respectful. Up to 5 messages every 10 seconds.</p>
+<p role="status" id="chatNotice"></p>
+</form>
 </section>
 </main>
 <dialog id="auth" aria-labelledby="heading">
 <form id="form">
-<div class="row"><h2 id="heading">Sign in to predict</h2><button type="button" id="close" aria-label="Close">?</button></div>
+<div class="row"><h2 id="heading">Sign in to predict</h2><button type="button" id="close" aria-label="Close">&times;</button></div>
 <label id="nameLabel" hidden>Display name<input id="name" maxlength="60" autocomplete="nickname"></label>
 <label>Email<input id="email" type="email" autocomplete="email" required></label>
 <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
@@ -72,4 +103,5 @@ input{min-width:0;width:100%}#error{color:#af2635}#switch,#close{border:0}
 </form>
 </dialog>
 <script src="/predictions.js" defer></script>
+<script src="/chat.js" defer></script>
 </html>

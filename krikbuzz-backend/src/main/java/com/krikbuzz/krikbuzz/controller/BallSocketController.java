@@ -2,6 +2,7 @@ package com.krikbuzz.krikbuzz.controller;
 
 import com.krikbuzz.krikbuzz.realtime.BallSocket;
 import com.krikbuzz.krikbuzz.service.MatchService;
+import com.krikbuzz.krikbuzz.service.ChatService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.springframework.context.annotation.Bean;
@@ -17,7 +18,7 @@ import org.springframework.web.socket.server.support.DefaultHandshakeHandler;
 @Configuration(proxyBeanMethods = false)
 public class BallSocketController {
     @Bean
-    SimpleUrlHandlerMapping ballSocketMapping(BallSocket socket, MatchService matches) {
+    SimpleUrlHandlerMapping ballSocketMapping(BallSocket socket, MatchService matches, ChatService chat) {
         var handshake = new DefaultHandshakeHandler();
         HttpRequestHandler connect = (request, response) -> {
             String matchId = request.getParameter("matchId");
@@ -31,10 +32,14 @@ public class BallSocketController {
             if (matchId.isBlank() || since < 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid match or cursor");
             }
+            boolean chatStream = Boolean.parseBoolean(request.getParameter("chat"));
+            boolean leaderboard = Boolean.parseBoolean(request.getParameter("leaderboard"));
+            if (chatStream && leaderboard) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose one stream");
             matches.get(matchId);
+            if (chatStream && cursor == null) since = chat.recentCursor(matchId, 50);
             handshake.doHandshake(new ServletServerHttpRequest(request), new ServletServerHttpResponse(response),
                     socket, Map.of("matchId", matchId, "since", since,
-                            "leaderboard", Boolean.parseBoolean(request.getParameter("leaderboard"))));
+                            "leaderboard", leaderboard, "chat", chatStream));
         };
         // Returning null lets the existing STOMP mapping handle bare /ws requests.
         return new SimpleUrlHandlerMapping(Map.of("/ws", connect), -1) {

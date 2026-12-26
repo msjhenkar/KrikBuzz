@@ -26,7 +26,7 @@ function render() {
     button.classList.toggle('chosen', Boolean(locked && pick.bucket === button.dataset.pick));
   }
   if (!board) return;
-  el('title').textContent = next ? 'Innings ' + next.innings + ' ? Over ' + next.over : 'Picks closed';
+  el('title').textContent = next ? 'Innings ' + next.innings + ' - Over ' + next.over : 'Picks closed';
   el('prompt').textContent = next ? 'How many runs, including extras?' : 'Waiting for the next innings.';
   el('notice').textContent = locked ? 'Your pick is locked in for this over.' :
     'One pick per over. Picks close on the first delivery.';
@@ -48,12 +48,12 @@ function connect() {
     }
     board = update;
     online = true;
-    el('live').textContent = '? Live';
+    el('live').textContent = 'Live';
     render();
   };
   socket.onclose = () => {
     online = false;
-    el('live').textContent = 'Reconnecting?';
+    el('live').textContent = 'Reconnecting...';
     render();
     setTimeout(connect, 1500);
   };
