@@ -95,7 +95,9 @@ final class InningsStatistics {
                 rate(total.getRuns(), 6, total.getLegalBalls()), extras,
                 batters.values().stream().map(Batter::summary).toList(), remaining,
                 bowlers.values().stream().map(Bowler::summary).toList(),
-                List.copyOf(stands), List.copyOf(wickets), List.copyOf(summaries));
+                List.copyOf(stands), List.copyOf(wickets), List.copyOf(summaries),
+                "live".equals(innings.getStatus()) && innings.getStriker() != null ? participant(innings.getStriker()) : null,
+                "live".equals(innings.getStatus()) && innings.getNonStriker() != null ? participant(innings.getNonStriker()) : null);
     }
 
     private Batter batter(Player player) {

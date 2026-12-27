@@ -10,6 +10,7 @@ import {
   getDeliveryTotalRuns,
   isLegalDelivery,
   oversToLegalBalls,
+  resolveTeamMeta,
 } from '../utils/cricket'
 
 describe('cricket overs and rate calculations', () => {
@@ -90,4 +91,17 @@ describe('cricket overs and rate calculations', () => {
     expect(state.currentInnings.overs).toBe('0.1')
     expect(state.currentInnings.freeHit).toBe(true)
   })
+})
+
+it('uses the live fixture and tracks an away side batting first across the chase', () => {
+  const match = { publicId: 'demo', homeTeamId: 3, awayTeamId: 4,
+    homeName: 'England', homeCode: 'ENG', awayName: 'New Zealand', awayCode: 'NZ' }
+  expect(resolveTeamMeta(match, false)).toEqual({ id: 4, name: 'New Zealand', shortName: 'NZ' })
+  const score = deriveLiveStateFromBalls([
+    { seq: 1, inningsId: 80, inningsNumber: 1, battingTeamId: 4, scoreAfter: 155 },
+    { seq: 2, inningsId: 81, inningsNumber: 2, battingTeamId: 3, scoreAfter: 2 },
+  ])
+  expect(score.previousInnings.battingTeamId).toBe(4)
+  expect(score.currentInnings.battingTeamId).toBe(3)
+  expect(score.currentInnings.target).toBe(156)
 })

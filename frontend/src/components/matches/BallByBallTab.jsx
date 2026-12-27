@@ -1,3 +1,4 @@
+import { SourceBadge } from './SourceBadge'
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiRequest } from '../../api/client'
@@ -87,6 +88,7 @@ export function BallByBallTab({ publicId, balls, runNumber, setCommentary }) {
     refetchInterval: commentaryOn ? 2000 : false,
   })
   const lines = new Map(feed.data?.lines.map((row) => [row.seq, row.commentary]))
+  const liveRecap = feed.data?.liveRecaps?.[0]
   const recap = feed.data?.recaps[0]
 
   const showRun = (run) => {
@@ -123,13 +125,13 @@ export function BallByBallTab({ publicId, balls, runNumber, setCommentary }) {
       ) : (
       <div className="flex items-center justify-between gap-3 rounded-md border border-slate-700 p-3">
         <div>
-          <h3 className="text-sm font-semibold">AI commentary</h3>
+          <h3 className="text-sm font-semibold">Local commentary</h3>
           <p className="text-xs text-slate-400" id="commentary-hint">
-            {commentaryOn ? 'On for new deliveries while you watch this tab.' : 'Showing delivery details only.'}
+            {commentaryOn ? 'Local delivery updates and innings summaries with AI when available.' : 'Showing delivery details only.'}
           </p>
         </div>
         <button type="button" role="switch" aria-checked={commentaryOn}
-          aria-label="AI commentary" aria-describedby="commentary-hint"
+          aria-label="Local commentary" aria-describedby="commentary-hint"
           className={cn('shrink-0 rounded-full px-5 py-2 font-semibold text-sm',
             commentaryOn ? 'bg-emerald-400 text-slate-950' : 'bg-slate-700 text-white')}
           onClick={() => setCommentaryOn((value) => !value)}>
@@ -168,10 +170,22 @@ export function BallByBallTab({ publicId, balls, runNumber, setCommentary }) {
         </Button>
       </div>
 
+      {commentaryOn && !archive && liveRecap && (
+        <aside aria-live="polite" className="rounded-md border border-sky-800 bg-sky-950/30 p-4 text-sm">
+          <h3 className="font-bold text-sky-300">
+            Current innings after {liveRecap.overs} overs
+          </h3>
+          <p className="my-2">{liveRecap.summary}</p>
+          <div className="mb-2"><SourceBadge source={liveRecap.source} /></div>
+          <p className="mt-1 text-xs text-slate-400">Updates every 5 completed overs during a live innings.</p>
+        </aside>
+      )}
+
       {commentaryOn && recap && (
         <aside className="rounded-md border border-emerald-800 bg-emerald-950/30 p-4 text-sm">
           <h3 className="font-bold text-emerald-300">Last completed innings</h3>
           <p className="my-2">{recap.summary}</p>
+          <div className="mb-2"><SourceBadge source={recap.source} /></div>
           <ul className="flex gap-4 flex-wrap text-xs text-slate-300">
             {recap.highlights.map((item) => <li key={item}>{item}</li>)}
           </ul>

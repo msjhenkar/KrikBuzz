@@ -106,13 +106,15 @@ public class ScoringService {
                 current = new Innings();
             } else {
                 // The demo migration pre-creates an empty first innings and its overs.
-                if (first.getStriker() != null || last(first) != null || !side.equals(first.getBattingSide())) {
+                if (first.getStriker() != null || last(first) != null || (!match.isDemo() && !side.equals(first.getBattingSide()))) {
                     throw new ResponseStatusException(CONFLICT, "Innings already in progress");
                 }
                 current = first;
             }
         }
         if (target == null) {
+            run.setHomeTeamId(match.getHomeTeam().getId());
+            run.setAwayTeamId(match.getAwayTeam().getId());
             try {
                 squads.snapshot(run.getId(), match.getHomeTeam().getId(), match.getAwayTeam().getId());
             } catch (DuplicateKeyException ex) {

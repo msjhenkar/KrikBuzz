@@ -59,8 +59,18 @@ class DemoSimulatorTest {
 
     @Test
     void publicSnapshotScopesHistoryAndPreservesCursorAcrossRollover() throws Exception {
-        when(outcomes.next(false)).thenReturn(DOT);
+        when(outcomes.next(argThat(i -> i != null && !i.freeHit()), any(), any())).thenReturn(DOT);
         for (int i = 0; i < 24; i++) simulator.advance(id);
+        assertThat(db.queryForObject("""
+                select count(*) from match_runs r join innings i on i.match_run_id=r.id
+                where r.match_id=? and i.innings_number=1 and
+                  (case i.batting_side when 'home' then r.home_team_id else r.away_team_id end = r.toss_winner_id)
+                    = (r.toss_decision='bat')
+                """, Integer.class, matchId)).isEqualTo(2);
+        assertThat(db.queryForObject("""
+                select count(distinct least(home_team_id,away_team_id) || '-' || greatest(home_team_id,away_team_id))
+                from match_runs where match_id=?
+                """, Integer.class, matchId)).isEqualTo(2);
         String url = "/api/matches/" + id + "/deliveries";
         var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url);
         mvc.perform(get).andExpect(status().isOk())
@@ -78,7 +88,7 @@ class DemoSimulatorTest {
 
     @Test
     void finalOverBelongsToPreviousRunAndStaleClientCannotPredictNextRun() {
-        when(outcomes.next(false)).thenReturn(DOT);
+        when(outcomes.next(argThat(i -> i != null && !i.freeHit()), any(), any())).thenReturn(DOT);
         for (int i = 1; i <= 13; i++) simulator.advance(id);
         var run = predictions.board(id).runId();
         long fan = newFan();
@@ -94,7 +104,7 @@ class DemoSimulatorTest {
 
     @Test
     void repeatedSettlementDoesNotDoubleCreditAndTiesAreStable() {
-        when(outcomes.next(false)).thenReturn(DOT);
+        when(outcomes.next(argThat(i -> i != null && !i.freeHit()), any(), any())).thenReturn(DOT);
         simulator.advance(id);
         long first = newFan(), second = newFan();
         var pick = new PredictionService.Pick(1, 2, "6-10", null);
@@ -114,7 +124,7 @@ class DemoSimulatorTest {
         mvc.perform(post(url)).andExpect(status().isUnauthorized());
         mvc.perform(post(url).with(user("fan").roles("FAN"))).andExpect(status().isForbidden());
         verifyNoInteractions(outcomes);
-        when(outcomes.next(false)).thenReturn(new Outcome(4, 0, 0, false));
+        when(outcomes.next(argThat(i -> i != null && !i.freeHit()), any(), any())).thenReturn(new Outcome(4, 0, 0, false));
         mvc.perform(post(url).with(user("admin").roles("ADMIN"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.lastSeq").value(1))
                 .andExpect(jsonPath("$.innings[0].runs").value(4));
@@ -131,8 +141,8 @@ class DemoSimulatorTest {
 
     @Test
     void resumesAcrossExtrasFreeHitsAndOverBoundaries() {
-        when(outcomes.next(false)).thenReturn(new Outcome(0, 0, 1, false), DOT);
-        when(outcomes.next(true)).thenReturn(new Outcome(0, 1, 0, false), DOT);
+        when(outcomes.next(argThat(i -> i != null && !i.freeHit()), any(), any())).thenReturn(new Outcome(0, 0, 1, false), DOT);
+        when(outcomes.next(argThat(i -> i != null && i.freeHit()), any(), any())).thenReturn(new Outcome(0, 1, 0, false), DOT);
         assertThat(simulator.advance(id).innings().getFirst().freeHit()).isTrue();
         var wide = simulator.advance(id).innings().getFirst();
         assertThat(wide.freeHit()).isTrue();
@@ -149,11 +159,11 @@ class DemoSimulatorTest {
 
     @Test
     void allOutAndSuccessfulChaseStartAnotherLiveRunWithoutResettingReplay() {
-        when(outcomes.next(false)).thenReturn(WICKET);
+        when(outcomes.next(argThat(i -> i != null && !i.freeHit()), any(), any())).thenReturn(WICKET);
         for (int i = 0; i < 10; i++) simulator.advance(id);
         assertThat(scoring.replay(id, 0)).extracting(b -> b.dismissedPlayerId())
                 .doesNotContainNull().doesNotHaveDuplicates();
-        when(outcomes.next(false)).thenReturn(new Outcome(1, 0, 0, false));
+        when(outcomes.next(argThat(i -> i != null && !i.freeHit()), any(), any())).thenReturn(new Outcome(1, 0, 0, false));
         var result = simulator.advance(id);
         assertThat(result.status()).isEqualTo("completed");
         assertThat(result.innings().getLast().target()).isEqualTo(1);
@@ -173,7 +183,7 @@ class DemoSimulatorTest {
 
     @Test
     void repeatedTiesRollOverOnTheFinalLegalBall() {
-        when(outcomes.next(false)).thenReturn(DOT);
+        when(outcomes.next(argThat(i -> i != null && !i.freeHit()), any(), any())).thenReturn(DOT);
         for (int n = 1; n <= 48; n++) {
             var result = simulator.advance(id);
             assertThat(result.lastSeq()).isEqualTo(n);

@@ -71,8 +71,8 @@ class ChatModerationTest {
         try {
             var model = new ChatModerator(json, quota, "http://127.0.0.1:" + server.getAddress().getPort()
                     + "/completions", "test-model", "test-key", 3, 0, 0);
-            assertThat(model.complete("commentary", "ball")).isEmpty();
-            assertThat(model.questionIntent("question", "test")).isEmpty();
+            assertThat(model.complete("commentary", "ball").text()).isEmpty();
+            assertThat(model.questionIntent("question", "test").text()).isEmpty();
             assertThat(received.get()).isNull();
             assertThat(model.blocked("Nice shot")).isFalse();
             assertThat(model.blocked("you are worthless")).isTrue();
@@ -103,9 +103,9 @@ class ChatModerationTest {
     @Test
     void oversizedInputsNeverReserveQuota() {
         var model = new ChatModerator(json, quota, "http://localhost:1234", "test", "", 1, 1, 1);
-        assertThat(model.questionIntent("intent", "a".repeat(301))).isEmpty();
-        assertThat(model.complete("summary", "x".repeat(1025))).isEmpty();
-        assertThat(model.complete("x".repeat(769), "ball")).isEmpty();
+        assertThat(model.questionIntent("intent", "a".repeat(301)).text()).isEmpty();
+        assertThat(model.complete("summary", "x".repeat(1025)).text()).isEmpty();
+        assertThat(model.complete("x".repeat(769), "ball").text()).isEmpty();
         assertThat(model.blocked("a".repeat(501))).isTrue();
         verifyNoInteractions(quota);
     }

@@ -7,7 +7,7 @@ public record DeliveryResponse(long seq, Long inningsId, int overNumber, int seq
                                int wides, int noBalls, int byes, int legByes, int penaltyRuns,
                                boolean legal, Long dismissedPlayerId, String wicketType,
                                long scoreAfter, long wicketsAfter, long legalBallsAfter,
-                               Long runId, long runNumber, int inningsNumber) {
+                               Long runId, long runNumber, int inningsNumber, Long battingTeamId) {
     @com.fasterxml.jackson.annotation.JsonProperty("type")
     public String type() { return "ball"; }
 
@@ -20,6 +20,7 @@ public record DeliveryResponse(long seq, Long inningsId, int overNumber, int seq
                 ball.getNoBalls(), ball.getByes(), ball.getLegByes(), ball.getPenaltyRuns(), ball.isLegal(),
                 ball.getDismissedPlayer() == null ? null : ball.getDismissedPlayer().getId(),
                 ball.getWicketType(), ball.getScoreAfter(), ball.getWicketsAfter(), ball.getLegalBallsAfter(),
-                run.getId(), run.getRunNumber(), innings.getInningsNumber());
+                run.getId(), run.getRunNumber(), innings.getInningsNumber(),
+                "home".equals(innings.getBattingSide()) ? run.getHomeTeamId() : run.getAwayTeamId());
     }
 }

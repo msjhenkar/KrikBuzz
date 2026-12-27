@@ -17,6 +17,7 @@ public class DemoClock {
 
     @Scheduled(fixedRate = 2000)
     public void tick() {
-        if (audience.hasViewer("demo")) simulator.advance("demo");
+
+        simulator.advance("demo");
     }
 }

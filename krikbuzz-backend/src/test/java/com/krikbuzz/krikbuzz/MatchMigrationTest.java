@@ -31,7 +31,10 @@ class MatchMigrationTest {
         var existing = Flyway.configure().dataSource(source).schemas(schema)
                 .table("baseline_history").baselineVersion("6").load();
         existing.baseline();
-        assertEquals(3, existing.migrate().migrationsExecuted);
+        assertEquals(6, existing.migrate().migrationsExecuted);
+        var originalTeam = db.queryForObject("select batting_team_id from scorecards", Long.class);
+        db.update("update matches set home_team_id=(select id from teams where short_name='ENG')");
+        assertEquals(originalTeam, db.queryForObject("select batting_team_id from scorecards", Long.class));
         assertEquals(0, db.queryForObject("select count(*) from ai_daily_usage", Integer.class));
         existing.validate();
         assertEquals(77, db.queryForObject("select count(*) from team_players", Integer.class));

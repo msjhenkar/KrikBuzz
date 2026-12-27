@@ -166,12 +166,29 @@ class OfflineAiPostgresTest {
                     "select count(*) from innings where status='completed'", Integer.class) == 0; i++) {
                 demo.advance("demo");
                 if (i % 4 == 0) worker.comment();
+                int legal = db.queryForObject("select max(legal_balls_after) from active_balls", Integer.class);
+                if (legal == 29 || legal == 30 || legal == 60) {
+                    worker.liveRecap();
+                    worker.liveRecap();
+                    int expected = legal / 30;
+                    assertThat(db.queryForObject("select count(*) from live_innings_summaries", Integer.class))
+                            .isEqualTo(expected);
+                    if (expected > 0) {
+                        mvc.perform(get("/api/matches/demo/commentary"))
+                                .andExpect(jsonPath("$.liveRecaps[0].source").value(org.hamcrest.Matchers.startsWith("LOCAL")))
+                                .andExpect(jsonPath("$.liveRecaps[0].overs").value(expected * 5))
+                                .andExpect(jsonPath("$.liveRecaps[0].summary").value(
+                                        org.hamcrest.Matchers.containsString("after " + expected * 5 + " overs")));
+                    }
+                }
             }
             worker.recap();
             for (int i = 0; i < 50 && db.queryForObject(
                     "select count(*) from commentaries where status='PENDING'", Integer.class) > 0; i++) worker.comment();
             mvc.perform(get("/api/matches/demo/commentary")).andExpect(status().isOk())
                     .andExpect(jsonPath("$.lines[0].commentary").isNotEmpty())
+                    .andExpect(jsonPath("$.liveRecaps").isEmpty())
+                    .andExpect(jsonPath("$.recaps[0].source").value(org.hamcrest.Matchers.startsWith("LOCAL")))
                     .andExpect(jsonPath("$.recaps[0].summary").value(org.hamcrest.Matchers.containsString(" finished on ")))
                     .andExpect(jsonPath("$.recaps[0].highlights.length()").value(3));
             int lines = db.queryForObject("select count(*) from commentaries where status='COMPLETED'", Integer.class);

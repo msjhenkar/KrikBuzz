@@ -215,12 +215,11 @@ export function groupDeliveriesByOver(balls) {
   })
 }
 
-/**
- * Clean fallback team labels derived ONLY from real backend context.
- * The seeded `demo` match uses India (IND) vs Australia (AUS) from V6__seed_demo_match.sql.
- * For any other match without scorecard names loaded, clean neutral ID-based abbreviations are returned.
- */
-export function resolveTeamMeta(matchPublicId, teamId, isHome, scorecardInnings = []) {
+export function resolveTeamMeta(match, isHome, scorecardInnings = []) {
+  const teamId = isHome ? match?.homeTeamId : match?.awayTeamId
+  const name = isHome ? match?.homeName : match?.awayName
+  const code = isHome ? match?.homeCode : match?.awayCode
+  if (name) return { id: teamId, name, shortName: code || abbreviateTeam(name) }
   if (scorecardInnings?.length) {
     for (const card of scorecardInnings) {
       if (card.battingTeamId === teamId && card.battingTeam) {
@@ -230,11 +229,6 @@ export function resolveTeamMeta(matchPublicId, teamId, isHome, scorecardInnings 
         return { id: teamId, name: card.bowlingTeam, shortName: abbreviateTeam(card.bowlingTeam) }
       }
     }
-  }
-  if (matchPublicId === 'demo') {
-    return isHome
-      ? { id: teamId, name: 'India', shortName: 'IND' }
-      : { id: teamId, name: 'Australia', shortName: 'AUS' }
   }
   const label = isHome ? 'Home XI' : 'Away XI'
   return { id: teamId, name: teamId ? `Team ${teamId}` : label, shortName: teamId ? `T${teamId}` : isHome ? 'HOM' : 'AWY' }
@@ -294,7 +288,7 @@ export function deriveLiveStateFromBalls(balls, { oversPerInnings = 20, matchPub
     return {
       inningsId: id,
       inningsNumber,
-      battingTeamId: null,
+      battingTeamId: last.battingTeamId ?? null,
       status: effectiveStatus,
       target,
       runs: last.scoreAfter || 0,

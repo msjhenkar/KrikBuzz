@@ -1,16 +1,14 @@
+import { useQuery } from '@tanstack/react-query'
+import { apiRequest } from '../../api/client'
 import { Link } from 'react-router-dom'
 import {
   Activity,
-  ArrowRight,
-  CheckCircle2,
   Eye,
-  MinusCircle,
   Play,
   Server,
 } from 'lucide-react'
 import { useHealthQuery, useMatchesQuery, useMatchScoreQuery } from '../../hooks/useMatchData'
 import { useBallStream } from '../../hooks/useBallStream'
-import { ADMIN_CAPABILITY_MATRIX } from '../../utils/admin'
 import { deriveLiveStateFromBalls, resolveTeamMeta } from '../../utils/cricket'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -37,8 +35,8 @@ export function AdminOverviewPage() {
   const currentDemoInnings =
     (authInnings.length > 0 ? authInnings[authInnings.length - 1] : null) ||
     derivedDemo.currentInnings
-  const home = resolveTeamMeta('demo', demoMatch?.homeTeamId, true)
-  const away = resolveTeamMeta('demo', demoMatch?.awayTeamId, false)
+  const home = resolveTeamMeta(demoMatch, true)
+  const away = resolveTeamMeta(demoMatch, false)
 
   const backendUp = healthQuery.data?.status === 'ok'
 
@@ -86,6 +84,8 @@ export function AdminOverviewPage() {
           <p className="text-[11px] text-[#64748B] mt-0.5">Finalized</p>
         </div>
       </div>
+
+      <AiUsagePanel />
 
       {/* Live Demo Snapshot + Quick Actions */}
       <section className="border border-[#1E2D42] bg-[#111C2C] rounded-md overflow-hidden">
@@ -144,67 +144,46 @@ export function AdminOverviewPage() {
           </div>
         </div>
       </section>
-
-      {/* Backend Admin Capability Matrix */}
-      <section className="border border-[#1E2D42] bg-[#111C2C] rounded-md overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#1E2D42] flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-[#F8FAFC]">Backend Admin Capability Matrix</h2>
-            <p className="text-[11px] text-[#94A3B8] mt-0.5">
-              Audited directly against <code className="text-[#F8FAFC]">krikbuzz-backend/</code> controllers and <code className="text-[#F8FAFC]">SecurityConfig.java</code>
-            </p>
-          </div>
-          <Link
-            to="/admin/account"
-            className="text-xs font-medium text-[#00C896] hover:underline inline-flex items-center gap-1"
-          >
-            <span>Details</span>
-            <ArrowRight className="h-3 w-3" aria-hidden="true" />
-          </Link>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#1E2D42] bg-[#0D1726] text-[10px] uppercase tracking-wider text-[#64748B]">
-              <tr>
-                <th className="px-4 py-2.5 font-semibold">Capability</th>
-                <th className="px-3 py-2.5 font-semibold">Status</th>
-                <th className="px-4 py-2.5 font-semibold">Backend Endpoint</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1E2D42]">
-              {ADMIN_CAPABILITY_MATRIX.map((row) => (
-                <tr key={row.feature} className="hover:bg-[#162336]/40">
-                  <td className="px-4 py-2.5 font-medium text-[#F8FAFC] whitespace-nowrap">
-                    {row.feature}
-                  </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">
-                    {row.status === 'available' ? (
-                      <Badge tone="primary">
-                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                        <span>Live</span>
-                      </Badge>
-                    ) : row.status === 'readonly' ? (
-                      <Badge tone="secondary">
-                        <Eye className="h-3 w-3" aria-hidden="true" />
-                        <span>Read-only</span>
-                      </Badge>
-                    ) : (
-                      <Badge tone="neutral">
-                        <MinusCircle className="h-3 w-3" aria-hidden="true" />
-                        <span>Missing API</span>
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-[#94A3B8] font-mono text-[11px]">
-                    {row.endpoint}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
+  )
+}
+
+function AiUsagePanel() {
+  const { data, isError, isLoading } = useQuery({
+    queryKey: ['admin', 'ai-usage'],
+    queryFn: ({ signal }) => apiRequest('/api/admin/ai-usage', { signal }),
+    refetchInterval: 30000,
+  })
+
+  return (
+    <section aria-label="AI usage" className="rounded-md border border-[#1E2D42] bg-[#111C2C] p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h2 className="text-sm font-semibold text-slate-100">AI usage today</h2>
+        <span className="text-xs text-slate-400">Daily budget resets at 00:00 UTC</span>
+      </div>
+      {isLoading && <Skeleton className="h-12 w-full" />}
+      {isError && <p role="status" className="text-xs text-amber-300">Could not refresh AI usage.</p>}
+      {data && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm tabular-nums">
+            <span>{data.used} / {data.limit} requests used</span>
+            <Badge tone={data.remaining ? 'primary' : 'warning'}>{data.remaining} remaining</Badge>
+          </div>
+          <div className="rounded-full bg-slate-700 h-2 overflow-hidden">
+            <div className={data.remaining ? 'h-full bg-emerald-400' : 'h-full bg-amber-400'}
+              style={{ width: (data.limit ? Math.min(100, data.used * 100 / data.limit) : 0) + '%' }} />
+          </div>
+          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-400">
+            {Object.entries({ 'Q&A': data.questions, 'Innings summaries': data.summaries, Moderation: data.moderation })
+              .map(([label, count]) => (
+                <div key={label} className="flex gap-2">
+                  <dt>{label}</dt><dd className="font-semibold text-slate-100">{count}</dd>
+                </div>
+              ))}
+          </dl>
+          <p className="text-xs text-slate-400">Includes failed provider attempts. Local processing uses no requests.</p>
+        </>
+      )}
+    </section>
   )
 }

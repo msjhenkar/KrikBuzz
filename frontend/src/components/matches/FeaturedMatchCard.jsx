@@ -26,8 +26,10 @@ export function FeaturedMatchCard({ match }) {
     matchPublicId: publicId,
   })
 
-  const homeTeam = resolveTeamMeta(publicId, match?.homeTeamId, true)
-  const awayTeam = resolveTeamMeta(publicId, match?.awayTeamId, false)
+  // Score rows follow batting order, including when the away team opens.
+  const awayFirst = match?.awayTeamId != null && derived.innings[0]?.battingTeamId === match.awayTeamId
+  const firstTeam = resolveTeamMeta(match, !awayFirst)
+  const secondTeam = resolveTeamMeta(match, awayFirst)
 
   const current = derived.currentInnings
   const prev = derived.previousInnings
@@ -38,9 +40,9 @@ export function FeaturedMatchCard({ match }) {
       : null
   const recentBalls = balls.slice(-8)
 
-  const homeScore =
+  const firstScore =
     prev && current ? `${prev.runs}/${prev.wickets} (${prev.overs})` : current ? `${current.runs}/${current.wickets} (${current.overs})` : '—'
-  const awayScore =
+  const secondScore =
     prev && current ? `${current.runs}/${current.wickets} (${current.overs})` : 'Yet to bat'
 
   return (
@@ -71,19 +73,19 @@ export function FeaturedMatchCard({ match }) {
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
-                <TeamMonogram shortName={homeTeam.shortName} active={Boolean(current && !prev)} size="lg" />
+                <TeamMonogram shortName={firstTeam.shortName} active={Boolean(current && !prev)} size="lg" />
                 <div className="min-w-0">
-                  <p className="text-base font-bold text-[#F8FAFC] truncate">{homeTeam.name}</p>
+                  <p className="text-base font-bold text-[#F8FAFC] truncate">{firstTeam.name}</p>
                   <p className="text-xs text-[#94A3B8]">
-                    {prev ? '1st Innings' : current ? 'Batting · 1st Innings' : 'Home side'}
+                    {prev ? '1st Innings' : current ? 'Batting · 1st Innings' : 'First innings'}
                   </p>
                 </div>
               </div>
               <p
-                key={`home-${homeScore}`}
+                key={`home-${firstScore}`}
                 className="text-2xl sm:text-3xl font-bold text-[#F8FAFC] tabular tracking-tight animate-score-flash rounded px-1"
               >
-                {homeScore}
+                {firstScore}
               </p>
             </div>
 
@@ -91,25 +93,25 @@ export function FeaturedMatchCard({ match }) {
 
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
-                <TeamMonogram shortName={awayTeam.shortName} active={Boolean(prev && current)} size="lg" />
+                <TeamMonogram shortName={secondTeam.shortName} active={Boolean(prev && current)} size="lg" />
                 <div className="min-w-0">
-                  <p className="text-base font-bold text-[#F8FAFC] truncate">{awayTeam.name}</p>
+                  <p className="text-base font-bold text-[#F8FAFC] truncate">{secondTeam.name}</p>
                   <p className="text-xs text-[#94A3B8]">
                     {prev && current
                       ? `Chasing ${current.target}`
-                      : 'Away side'}
+                      : 'Bowling first'}
                   </p>
                 </div>
               </div>
               <p
-                key={`away-${awayScore}`}
+                key={`away-${secondScore}`}
                 className={
                   prev && current
                     ? 'text-2xl sm:text-3xl font-bold text-[#F8FAFC] tabular tracking-tight animate-score-flash rounded px-1'
                     : 'text-sm font-medium text-[#64748B]'
                 }
               >
-                {awayScore}
+                {secondScore}
               </p>
             </div>
           </div>

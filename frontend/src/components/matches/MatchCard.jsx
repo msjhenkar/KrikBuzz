@@ -10,8 +10,8 @@ export function MatchCard({ match }) {
   const isCompleted = match.status === 'completed'
   const tone = isLive ? 'live' : isCompleted ? 'neutral' : 'secondary'
 
-  const homeTeam = resolveTeamMeta(match.publicId, match.homeTeamId, true)
-  const awayTeam = resolveTeamMeta(match.publicId, match.awayTeamId, false)
+  const homeTeam = resolveTeamMeta(match, true)
+  const awayTeam = resolveTeamMeta(match, false)
 
   return (
     <article className="border border-[#1E2D42] bg-[#111C2C] hover:border-[#2B3E59] rounded-md p-4 transition-colors flex flex-col justify-between gap-4">

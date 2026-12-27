@@ -3,7 +3,6 @@ package com.krikbuzz.krikbuzz.service;
 import com.krikbuzz.krikbuzz.dto.match.MatchResponse;
 import com.krikbuzz.krikbuzz.entity.Match;
 import com.krikbuzz.krikbuzz.entity.MatchRun;
-import com.krikbuzz.krikbuzz.entity.Team;
 import com.krikbuzz.krikbuzz.repository.MatchRepository;
 import com.krikbuzz.krikbuzz.repository.MatchRunRepository;
 import java.util.Set;
@@ -37,15 +36,14 @@ public class MatchService {
     public MatchResponse get(String publicId) {
         Match match = matches.findByPublicId(publicId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Match not found"));
-        Team winner = runs.findFirstByMatch_IdOrderByRunNumberDesc(match.getId())
-                .map(MatchRun::getWinnerTeam).orElse(null);
-        return response(match, winner);
-    }
-
-    private static MatchResponse response(Match match, Team winner) {
+        MatchRun run = runs.findFirstByMatch_IdOrderByRunNumberDesc(match.getId()).orElse(null);
+        var winner = run == null ? null : run.getWinnerTeam();
         return new MatchResponse(match.getPublicId(),
                 match.getHomeTeam().getId(), match.getAwayTeam().getId(), match.getStartsAt(),
                 match.getFormat(), match.getOversPerInnings(), match.getStatus(),
-                winner == null ? null : winner.getId());
+                winner == null ? null : winner.getId(),
+                match.getHomeTeam().getName(), match.getHomeTeam().getShortName(),
+                match.getAwayTeam().getName(), match.getAwayTeam().getShortName(),
+                run == null ? null : run.getTossWinnerId(), run == null ? null : run.getTossDecision());
     }
 }

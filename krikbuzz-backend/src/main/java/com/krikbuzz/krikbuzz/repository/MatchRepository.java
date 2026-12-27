@@ -14,7 +14,9 @@ public interface MatchRepository extends JpaRepository<Match, Long> {
     @Query("""
             select new com.krikbuzz.krikbuzz.dto.match.MatchResponse(
                 m.publicId, m.homeTeam.id, m.awayTeam.id, m.startsAt,
-                m.format, m.oversPerInnings, m.status, r.winnerTeam.id)
+                m.format, m.oversPerInnings, m.status, r.winnerTeam.id,
+                m.homeTeam.name, m.homeTeam.shortName, m.awayTeam.name, m.awayTeam.shortName,
+                r.tossWinnerId, r.tossDecision)
             from Match m left join MatchRun r on r.match = m
             where (:status is null or m.status = :status)
               and (r.id is null or r.runNumber =

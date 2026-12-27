@@ -39,7 +39,8 @@ export function MatchHeader({
         : currentInnings?.inningsNumber === 2
           ? awayTeam
           : homeTeam
-  const bowlingTeam = battingTeam.id === homeTeam.id && homeTeam.id != null ? awayTeam : currentInnings?.inningsNumber === 2 ? homeTeam : awayTeam
+  const bowlingTeam = battingTeam === homeTeam ? awayTeam : homeTeam
+  const tossWinner = matchMeta?.tossWinnerId === homeTeam.id ? homeTeam : awayTeam
 
   const crr = currentInnings ? calculateRunRate(currentInnings.runs, currentInnings.legalBalls) : null
   const rrr =
@@ -152,6 +153,11 @@ export function MatchHeader({
             )}
 
             <p className="text-sm font-medium text-[#00C896] mt-2">{situation}</p>
+            {matchMeta?.tossDecision && (
+              <p className="mt-1 text-xs text-slate-400">
+                {tossWinner.name} won the toss and chose to {matchMeta.tossDecision}.
+              </p>
+            )}
           </div>
 
           {/* Metrics & Recent Deliveries */}

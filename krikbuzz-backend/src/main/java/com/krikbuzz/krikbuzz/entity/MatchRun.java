@@ -14,6 +14,10 @@ public class MatchRun extends IdentityEntity {
     private Match match;
 
     private long runNumber;
+    private Long homeTeamId;
+    private Long awayTeamId;
+    private Long tossWinnerId;
+    private String tossDecision;
 
     private String status = "scheduled";
 

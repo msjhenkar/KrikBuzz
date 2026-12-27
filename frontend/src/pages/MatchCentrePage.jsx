@@ -106,6 +106,7 @@ export function MatchCentrePage() {
         queryClient.invalidateQueries({ queryKey: ['match-score', publicId] })
         queryClient.invalidateQueries({ queryKey: ['scorecard', publicId] })
       }
+      queryClient.invalidateQueries({ queryKey: ['match', publicId] })
       queryClient.invalidateQueries({ queryKey: ['matches'] })
     },
     [isAuthenticated, publicId, queryClient]
@@ -141,8 +142,8 @@ export function MatchCentrePage() {
   )
 
   const scorecardInnings = scorecardQuery.data?.innings || []
-  const homeTeam = resolveTeamMeta(publicId, matchMeta?.homeTeamId, true, scorecardInnings)
-  const awayTeam = resolveTeamMeta(publicId, matchMeta?.awayTeamId, false, scorecardInnings)
+  const homeTeam = resolveTeamMeta(matchMeta, true, scorecardInnings)
+  const awayTeam = resolveTeamMeta(matchMeta, false, scorecardInnings)
 
   const currentInningsBalls = useMemo(() => {
     if (!currentInnings?.inningsId) return ballStream.balls

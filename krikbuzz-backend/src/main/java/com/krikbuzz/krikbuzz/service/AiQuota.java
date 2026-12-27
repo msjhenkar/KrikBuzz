@@ -18,6 +18,19 @@ public class AiQuota {
         this.global = global;
     }
 
+    public record Usage(int limit, int used, int remaining, int questions, int summaries, int moderation) {}
+
+    public Usage today() {
+        return db.queryForObject("""
+                select coalesce(sum(questions),0), coalesce(sum(generation),0), coalesce(sum(moderation),0)
+                from ai_daily_usage where usage_day=(statement_timestamp() at time zone 'UTC')::date
+                """, (rs, row) -> {
+            int questions = rs.getInt(1), summaries = rs.getInt(2), moderation = rs.getInt(3);
+            int used = questions + summaries + moderation;
+            return new Usage(global, used, Math.max(0, global - used), questions, summaries, moderation);
+        });
+    }
+
     // Commit before HTTP, even if the caller later rolls back. Only enum names enter SQL.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean reserve(Work work, int limit) {

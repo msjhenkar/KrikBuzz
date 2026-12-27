@@ -78,7 +78,7 @@ public class ChatModerator {
         return switch (LocalChatClassifier.assess(normalized)) {
             case ALLOW -> false;
             case BLOCK -> true;
-            case REVIEW -> !"ALLOW".equals(request(Work.MODERATION, moderation, PROMPT, text));
+            case REVIEW -> !"ALLOW".equals(request(Work.MODERATION, moderation, PROMPT, text).text());
         };
     }
 
@@ -89,30 +89,34 @@ public class ChatModerator {
         return SEPARATOR.matcher(s).replaceAll(" ").strip();
     }
 
-    String complete(String prompt, String text) {
+    record Reply(String text, String source) {}
+    private static final Reply UNAVAILABLE = new Reply("", "LOCAL_UNAVAILABLE");
+    private static final Reply LIMITED = new Reply("", "LOCAL_LIMIT");
+
+    Reply complete(String prompt, String text) {
         return request(Work.GENERATION, generation, prompt, text);
     }
 
-    String questionIntent(String prompt, String text) {
-        return text.length() > 300 ? "" : request(Work.QUESTIONS, questions, prompt, text);
+    Reply questionIntent(String prompt, String text) {
+        return text.length() > 300 ? UNAVAILABLE : request(Work.QUESTIONS, questions, prompt, text);
     }
 
-    private String request(Work work, AiBudget budget, String prompt, String text) {
-        if (client == null || prompt.getBytes(UTF_8).length > 768 || text.getBytes(UTF_8).length > 1024
-                || !budget.acquire()) return "";
+    private Reply request(Work work, AiBudget budget, String prompt, String text) {
+        if (client == null || prompt.getBytes(UTF_8).length > 768 || text.getBytes(UTF_8).length > 1024) return UNAVAILABLE;
+        if (!budget.acquire()) return LIMITED;
         try {
-            if (!quota.reserve(work, budget.dailyLimit())) return "";
+            if (!quota.reserve(work, budget.dailyLimit())) return new Reply("", "LOCAL_QUOTA");
             return send(prompt, text);
         } catch (DataAccessException | TransactionException unavailable) {
             System.getLogger(ChatModerator.class.getName()).log(System.Logger.Level.WARNING,
                     "AI quota unavailable, skipping provider");
-            return "";
+            return UNAVAILABLE;
         } finally {
             budget.release();
         }
     }
 
-    private String send(String prompt, String text) {
+    private Reply send(String prompt, String text) {
         var body = new HashMap<String,Object>(Map.of("model", model, "temperature", 0, "max_tokens", 128, "messages", List.of(
                 Map.of("role", "system", "content", prompt), Map.of("role", "user", "content", text))));
         if ("api.groq.com".equals(endpoint.getHost()) && model.startsWith("openai/gpt-oss-")) {
@@ -124,18 +128,22 @@ public class ChatModerator {
                     .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
             if (!key.isBlank()) request.header("Authorization", "Bearer " + key);
             var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 429) return LIMITED;
             if (response.statusCode() != 200) {
                 System.getLogger(ChatModerator.class.getName()).log(System.Logger.Level.WARNING,
                         "Language model returned HTTP " + response.statusCode());
             } else {
                 var result = json.readTree(response.body()).path("choices").path(0).path("message").path("content");
-                if (result.isString()) return result.asString().strip();
+                if (result.isString() && !result.asString().isBlank()) {
+                    return new Reply(result.asString().strip(),
+                            "api.groq.com".equalsIgnoreCase(endpoint.getHost()) ? "GROQ" : "MODEL");
+                }
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (IOException | tools.jackson.core.JacksonException unavailable) {
             // Never expose provider details or publish an unclassified message.
         }
-        return "";
+        return UNAVAILABLE;
     }
 }

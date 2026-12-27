@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { fetchRunDeliveries } from '../api/matches'
 import {
   buildWsUrl,
@@ -11,6 +12,12 @@ const WS_BASE = import.meta.env.VITE_WS_BASE_URL || ''
 export function useBallStream(matchId, { enabled = true, preview = false, onNewBall } = {}) {
   const [status, setStatus] = useState(enabled && matchId ? 'connecting' : 'disconnected')
   const [snapshot, setSnapshot] = useState(null)
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    if (!snapshot?.runNumber) return
+    queryClient.invalidateQueries({ queryKey: ['matches'] })
+    queryClient.invalidateQueries({ queryKey: ['match', matchId] })
+  }, [queryClient, matchId, snapshot?.runNumber])
   const [lastUpdatedAt, setLastUpdatedAt] = useState(null)
   const [reconnectAttempt, setReconnectAttempt] = useState(0)
   const [lastProcessingMs, setLastProcessingMs] = useState(null)

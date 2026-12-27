@@ -1,6 +1,5 @@
 package com.krikbuzz.krikbuzz.service;
 
-import com.krikbuzz.krikbuzz.realtime.BallSocket;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,11 +10,10 @@ import static org.mockito.Mockito.*;
 
 class CommentaryDemandTest {
     @Test
-    void providerIsCalledOnlyWhileCommentaryIsRequested() {
+    void deliveryCommentaryNeverCallsProvider() {
         var db = mock(JdbcTemplate.class);
         var model = mock(ChatModerator.class);
-        var audience = mock(BallSocket.class);
-        var worker = new CommentaryWorker(db, model, new JsonMapper(), audience);
+        var worker = new CommentaryWorker(db, model, new JsonMapper());
         when(db.queryForList(anyString())).thenAnswer(call -> {
             Map<String,Object> row = new HashMap<>();
             row.put("id", 1L);
@@ -26,12 +24,8 @@ class CommentaryDemandTest {
                 row.put(field, 0);
             return List.of(row);
         });
-        when(audience.wantsCommentary("demo")).thenReturn(false, true, false);
-        when(model.complete(anyString(), anyString())).thenReturn("A to B, no run.");
         worker.comment();
+        verify(db).update(anyString(), eq("A to B - dot ball."), eq(1L));
         verifyNoInteractions(model);
-        worker.comment();
-        worker.comment();
-        verify(model, times(1)).complete(anyString(), eq("A to B - dot ball."));
     }
 }

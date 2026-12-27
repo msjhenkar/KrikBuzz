@@ -42,6 +42,11 @@ class AiQuotaPostgresTest {
             int accepted = 0;
             for (var call : calls) if (call.get(10, TimeUnit.SECONDS)) accepted++;
             assertThat(accepted).isEqualTo(4);
+            var usage = quota.today();
+            assertThat(usage.used()).isEqualTo(5);
+            assertThat(usage.remaining()).isZero();
+            assertThat(usage.questions() + usage.summaries()).isEqualTo(4);
+            assertThat(usage.moderation()).isOne();
         }
     }
 }

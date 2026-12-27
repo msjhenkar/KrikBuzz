@@ -1,3 +1,4 @@
+import { SourceBadge } from './SourceBadge'
 import { useState } from 'react'
 import { apiRequest } from '../../api/client'
 import { Sparkles } from 'lucide-react'
@@ -25,7 +26,7 @@ export function AskMatchTab({
   matchMeta,
 }) {
   const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState('')
+  const [answer, setAnswer] = useState(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
 
@@ -34,12 +35,12 @@ export function AskMatchTab({
     setQuestion(text)
     setPending(true)
     setError('')
-    setAnswer('')
+    setAnswer(null)
     try {
       const result = await apiRequest('/api/matches/' + encodeURIComponent(publicId) + '/ask', {
         method: 'POST', body: { question: text.trim() },
       })
-      setAnswer(result.answer)
+      setAnswer(result)
     } catch (err) {
       setError(err.message || 'Could not check the scorecard. Try again.')
     } finally {
@@ -58,11 +59,14 @@ export function AskMatchTab({
         )
       : null
 
+  const awayBatting = currentInnings?.battingTeamId != null
+    ? currentInnings.battingTeamId === awayTeam.id
+    : currentInnings?.inningsNumber === 2
   const situation = getMatchSituationText({
     currentInnings,
     previousInnings,
-    battingName: currentInnings?.inningsNumber === 2 ? awayTeam.name : homeTeam.name,
-    bowlingName: currentInnings?.inningsNumber === 2 ? homeTeam.name : awayTeam.name,
+    battingName: awayBatting ? awayTeam.name : homeTeam.name,
+    bowlingName: awayBatting ? homeTeam.name : awayTeam.name,
     status: matchMeta?.status || 'live',
   })
 
@@ -100,8 +104,9 @@ export function AskMatchTab({
           </div>
         </form>
         <p role="status" className="text-emerald-300 text-sm leading-relaxed">
-          {pending ? 'Checking the scorecard...' : answer}
+          {pending ? 'Checking the scorecard...' : answer?.answer}
         </p>
+        {answer && <div><SourceBadge source={answer.source} question /></div>}
         {error && <p role="alert" className="text-red-300">{error}</p>}
       </section>
 

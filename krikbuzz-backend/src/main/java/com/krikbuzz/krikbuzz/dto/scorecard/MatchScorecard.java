@@ -10,7 +10,8 @@ public record MatchScorecard(String publicId, String status, long lastSeq, Long 
                               long wickets, long legalBalls, String overs, BigDecimal runRate,
                               Extras extras, List<Batting> batting, List<Participant> yetToBat,
                               List<Bowling> bowling, List<Partnership> partnerships,
-                              List<Wicket> fallOfWickets, List<OverSummary> overSummaries) {}
+                              List<Wicket> fallOfWickets, List<OverSummary> overSummaries,
+                              Participant striker, Participant nonStriker) {}
 
     public record Participant(Long id, String name) {}
 
