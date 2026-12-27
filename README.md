@@ -2,13 +2,13 @@
 
 Follow a simulated T20 match ball by ball, predict the next over, chat with other fans and ask questions about the scorecard. The public match ID is `demo`. The simulator starts another game when the current one ends and keeps the delivery sequence increasing across games.
 
-**Live demo:** Public deployment and incognito verification are pending. After [local setup](#local-setup), open the [demo match](http://localhost:5173/matches/demo). Watching the feed requires no account.
+**[Open the live match](https://krikbuzz-so21.onrender.com/matches/demo)** · [Production homepage](https://krikbuzz-so21.onrender.com/) · [API health](https://krikbuzz-so21.onrender.com/api/health)
 
 [Test logins](#test-logins) · [Feature status](#feature-status) · [AI usage log](#ai-usage-log) · [Architecture, data model and trade-offs](ARCHITECTURE.md) · [API contract](ARCHITECTURE.md#public-contract)
 
 ## Try the match
 
-1. Open **Overview** and **Scorecard**. The server schedules a delivery every two seconds even when nobody is watching. Wides and no-balls advance the feed without using a legal ball.
+1. Open the [live demo](https://krikbuzz-so21.onrender.com/matches/demo) without signing in. Explore **Overview** and **Scorecard**. The server schedules a delivery every two seconds even when nobody is watching. Wides and no-balls advance the feed without using a legal ball.
 2. In **Ball-by-Ball**, enable **Local commentary**. Use **Load previous match** to review an earlier game and **Back to live** to return.
 3. Ask **Who is the top scorer?** after a few deliveries. Then ask **Who will win tomorrow?** to check that unsupported questions receive a refusal.
 4. Sign in as a fan. Pick `0-5`, `6-10` or `11+` in **Predictions** before the next over starts. Check **Leaderboard** after the over.
@@ -140,7 +140,7 @@ The [full contract](ARCHITECTURE.md#public-contract) lists signup, login, predic
 
 | Tool | Work performed | Verification and limits |
 | --- | --- | --- |
-| OpenAI Codex | Reviewed the implementation against the assignment, suggested deployment steps, ran local checks and prepared the architecture, README and environment template. | Compared routes and configuration with source files. Local test results are listed below. Public deployment and provider behavior remain unverified. |
+| OpenAI Codex | Reviewed the implementation against the assignment, suggested deployment steps, ran local checks and prepared the architecture, README and environment template. | Compared routes and configuration with source files. Local test results are listed below. Production health, WebSocket delivery and HTTP replay were checked. Provider behavior remains unverified. |
 
 ### Runtime AI
 
@@ -174,4 +174,4 @@ npm run build
 
 **Local results on 27 December 2026.** All 32 frontend tests passed, the build succeeded and lint reported one Fast Refresh warning. The 104 backend tests passed before the always-running clock change. A subsequent focused run of `ViewerDemandTest` failed because it expects the simulator to pause without viewers. The full backend suite needs another run after that test is aligned with the always-live requirement.
 
-For a public deployment, serve the React build with a route fallback, forward `/api/*` and WebSocket upgrades at `/ws` to Spring, and run one always-on backend instance. Before submission, open `/matches/demo` in an incognito window, refresh the deep link, verify playback across a disconnect and compare all 50 connected clients against the one-second delivery target. Check both roles, blocked chat, prediction locks and provider-backed features on that same deployment.
+**Production checks.** KrikBuzz opened in an incognito window. The health endpoint returned `{"status":"ok"}`. Starting from sequence 18, the WebSocket delivered balls 19, 20 and 21 in order. HTTP replay returned the same three deliveries. Remaining checks include reconnect recovery, the 50-client latency target, both roles, blocked chat, prediction locks and provider-backed features.
