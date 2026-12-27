@@ -1,108 +1,177 @@
-﻿# KrikBuzz
+# KrikBuzz Live
 
-KrikBuzz is a live cricket scoring and fan engagement app. Its built-in demo simulates an India vs Australia T20 match. Everyone watching sees the same deliveries, score and standings as the match unfolds.
+Follow a simulated T20 match ball by ball, predict the next over, chat with other fans and ask questions about the scorecard. The public match ID is `demo`. The simulator starts another game when the current one ends and keeps the delivery sequence increasing across games.
 
-The React frontend connects to a Spring Boot backend over HTTP and WebSockets. PostgreSQL stores match history, chat and predictions. **You can run the demo without a Groq account or API key.**
+**Live demo:** Public deployment and incognito verification are pending. After [local setup](#local-setup), open the [demo match](http://localhost:5173/matches/demo). Watching the feed requires no account.
 
-## How to use KrikBuzz
+[Test logins](#test-logins) · [Feature status](#feature-status) · [AI usage log](#ai-usage-log) · [Architecture, data model and trade-offs](ARCHITECTURE.md) · [API contract](ARCHITECTURE.md#public-contract)
 
-Once the app is running, open the [demo match](http://localhost:5173/matches/demo). If you're setting it up for the first time, start with [Run locally](#run-locally).
+## Try the match
 
-1. **Watch the match.** Keep the match page visible. The simulator adds a delivery roughly every two seconds and pauses when nobody is watching. The homepage preview alone won't start it.
-2. **Follow the score.** Use **Overview** for the current match situation and **Scorecard** for batting and bowling figures. Open **Ball-by-Ball** to follow deliveries, turn on commentary or revisit a previous match.
-3. **Ask the Match.** Try “Who is the top scorer?” after a few deliveries. Answers use recorded match data. Unsupported questions get a fallback response.
-4. **Join the crowd.** [Create a fan account](http://localhost:5173/signup) or [sign in](http://localhost:5173/login) to post in **Live Chat** and submit predictions.
-5. **Predict the next over.** In **Predictions**, choose a run range before the first delivery of the next available over. Each fan gets one pick per over. Even a wide or no-ball locks the pick. Check **Leaderboard** for the standings.
+1. Open **Overview** and **Scorecard**. The server schedules a delivery every two seconds even when nobody is watching. Wides and no-balls advance the feed without using a legal ball.
+2. In **Ball-by-Ball**, enable **Local commentary**. Use **Load previous match** to review an earlier game and **Back to live** to return.
+3. Ask **Who is the top scorer?** after a few deliveries. Then ask **Who will win tomorrow?** to check that unsupported questions receive a refusal.
+4. Sign in as a fan. Pick `0-5`, `6-10` or `11+` in **Predictions** before the next over starts. Check **Leaderboard** after the over.
+5. Open a second browser profile with another fan account. Compare the scores and exchange messages in **Live Chat**.
 
-To try the shared experience, open the same match in a second browser profile. Use a different fan account to chat and compete against your first account.
+## Feature status
 
-## Run locally
+These entries describe the repository implementation. Live performance and accessibility checks remain open.
 
-Install JDK 21 or later, Node.js 22 or later with npm, and PostgreSQL. The commands below use PowerShell.
+| Requirement | Status | Behavior and limits |
+| --- | --- | --- |
+| M1 · Auth and roles | Implemented | Signup and login issue bearer JWTs. The server restricts predictions and chat to fans and simulation to admins. |
+| M2 · Live feed | Implemented | PostgreSQL stores sequenced deliveries, runs, wickets and legal-ball totals. The scoreboard calculates overs and run rate. The demo needs a running backend. |
+| M3 · Realtime | Live test pending | WebSocket fan-out and ordered replay use the last applied sequence. The 50-client, one-second target has not been verified on a public deployment. |
+| M4 · Predictions | Implemented | One pick per fan per over. The first delivery locks the over, including a wide or no-ball. Exact, adjacent and other buckets earn 10, 3 and 0 points. Standings update live. |
+| M5 · Chat | Provider-dependent | Match chat allows five messages per user per ten seconds. Excess requests return 429. Local screening and optional model review block abuse with 422. |
+| M6a · Commentary | Partial | A background worker formats a stored line from each delivery's facts. Per-ball LLM generation is missing. |
+| M6b · Ask the match | Provider-dependent | Common questions work locally. A configured model can classify signed-in questions. The server calculates answers from recorded data and refuses unsupported requests. |
+| M7 · Product quality | Manual checks pending | Responsive views, connection feedback and accessible labels are present. Verify narrow layouts, loading, empty, error and retry states, keyboard navigation and screen-reader announcements. |
+| G1 · Redis scaling | Not implemented | The socket hub, simulator and chat limiter assume one application instance. |
+| G2 · Innings summary | Provider-dependent | Completed innings have a recap and three recorded highlights covering fours, sixes and extras. Local text is used when the model is unavailable. |
+| Bonus | No bonus claimed | Wicket push notifications, offline PWA scorecards and voice questions are outside the verified feature set. |
+
+## Local setup
+
+Use JDK 21 or later, Node.js 22 or later with npm, and a running PostgreSQL server. The backend includes the Maven wrapper. The examples use PowerShell on Windows.
+
+### 1. Get the code and prepare PostgreSQL
 
 ```powershell
 git clone https://github.com/msjhenkar/KrikBuzz.git
-cd KrikBuzz
+Set-Location KrikBuzz
 ```
 
-### 1. Configure the database
+Create an empty database called `krikbuzz` owned by your application user. For a fresh local installation, open `psql` as a PostgreSQL administrator and run the following once. The password prompt avoids putting the password in the command.
 
-Create an empty PostgreSQL database named `krikbuzz` owned by your application user. Generate a signing key for login tokens.
+```sql
+CREATE ROLE krikbuzz_app LOGIN;
+\password krikbuzz_app
+CREATE DATABASE krikbuzz OWNER krikbuzz_app;
+```
+
+### 2. Configure the backend
+
+The root [`.env.example`](.env.example) doubles as a Spring properties template. Spring imports the private copy below. It does not load a root `.env` automatically. Skip the copy if you already have a local configuration.
 
 ```powershell
+Copy-Item .env.example krikbuzz-backend/application-local.properties -NoClobber
 node -p "require('crypto').randomBytes(32).toString('base64')"
 ```
 
-Create `krikbuzz-backend/application-local.properties`. Replace the username and password with your database credentials and paste the generated key into `JWT_SECRET`. Keep this file private.
+Edit `krikbuzz-backend/application-local.properties`, which Git ignores. Alternatively, supply these four variables through the backend process environment.
 
-```properties
-DB_URL=jdbc:postgresql://localhost:5432/krikbuzz
-DB_USERNAME=your_database_user
-DB_PASSWORD=your_database_password
-JWT_SECRET=base64_encoded_random_key
-```
+| Setting | Value |
+| --- | --- |
+| `DB_URL` | `jdbc:postgresql://localhost:5432/krikbuzz` for the local database |
+| `DB_USERNAME` | `krikbuzz_app` or your existing database owner |
+| `DB_PASSWORD` | The password for that role |
+| `JWT_SECRET` | The generated Base64 value containing at least 32 random bytes. Keep it stable across restarts. |
 
-### 2. Start the backend
+Keep keys and passwords out of Git, screenshots and all `VITE_*` variables. The default configuration makes no external model calls.
 
-From the repository root, run these commands and leave the terminal open. Flyway creates the tables and seeds the demo on startup.
+### 3. Start Spring Boot
+
+From the repository root, run the following and leave the terminal open. Flyway applies migrations and seeds the demo on startup.
 
 ```powershell
-cd krikbuzz-backend
+Set-Location krikbuzz-backend
 .\mvnw.cmd spring-boot:run
 ```
 
-### 3. Start the frontend
+Check [backend health](http://localhost:8080/api/health) for `{"status":"ok"}`.
 
-Open a second terminal at the repository root.
+### 4. Start React
+
+In a second terminal at the repository root, run the following.
 
 ```powershell
-cd frontend
+Set-Location frontend
 npm ci
 npm run dev
 ```
 
-Open [KrikBuzz](http://localhost:5173/matches/demo). Vite forwards `/api` and `/ws` requests to the backend on port 8080.
+Open [the match centre](http://localhost:5173/matches/demo). Vite forwards `/api` and `/ws` to port 8080. For custom endpoints, use [frontend/.env.example](frontend/.env.example) as a template for `frontend/.env.local`. Leave the API and WebSocket base URLs empty for same-origin hosting.
 
-## Administrator access
+## Test logins
 
-New accounts start as fans. To try the admin tools on your local installation, register an account first. The database owner can then run the following SQL using that account's email.
+There are no pre-seeded accounts. For a quick fan test, [sign up](http://localhost:5173/signup) with a unique email and use the same credentials at [login](http://localhost:5173/login). On a fresh local database, the following PowerShell example creates two disposable accounts and prints their generated login details only in your terminal. Run it once with the backend running.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+foreach ($role in 'fan', 'admin') {
+    $email = "$role@example.test"
+    $password = node -p "require('crypto').randomBytes(18).toString('hex')"
+    $body = @{ name = "Demo $role"; email = $email; password = $password } | ConvertTo-Json
+    Invoke-RestMethod -Method Post -Uri 'http://localhost:8080/api/auth/signup' -ContentType 'application/json' -Body $body | Out-Null
+    [pscustomobject]@{ Email = $email; Password = $password }
+}
+```
+
+Both start as fans. On **your own fresh local database**, verify that you created the second account, then run this as the database owner to promote it.
 
 ```sql
-UPDATE users SET role = 'ADMIN' WHERE email = 'your-account@example.com';
+UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.test' RETURNING email, role;
 ```
 
-Sign out and back in to refresh your permissions. Open the [admin dashboard](http://localhost:5173/admin) to access scoring, simulation controls and match monitoring.
+Sign in again for a fresh token. Use `fan@example.test` for chat and predictions and `admin@example.test` for the [admin dashboard](http://localhost:5173/admin), each with its generated password. These accounts exist only in the database where you created them. Keep deployed admin credentials private.
 
-## Optional language model
+## Live data and replay
 
-By default, KrikBuzz generates commentary and innings summaries locally, answers common questions from the scorecard and checks chat locally. The global daily limit of zero disables all external model calls, even with a provider key configured.
+The client loads `GET /api/matches/demo/deliveries` for the latest run and its `lastSeq`. Use `?beforeRun=<runNumber>` for an earlier game. The socket starts at the last applied sequence. For example, after receiving 42, reconnect to `/ws?matchId=demo&since=42` to receive 43 onward. Append `&chat=true` or `&leaderboard=true` on separate connections.
 
-```properties
-krikbuzz.ai.global-per-day=0
-krikbuzz.ai.moderation-per-day=25
-krikbuzz.ai.generation-per-day=0
-krikbuzz.ai.questions-per-day=0
+These requests exercise the public API without a login.
+
+```powershell
+$api = 'http://localhost:8080/api'
+Invoke-RestMethod "$api/matches"
+$cursor = (Invoke-RestMethod "$api/matches/demo/deliveries").lastSeq
+Start-Sleep -Seconds 5
+(Invoke-RestMethod "$api/matches/demo/balls?since=$cursor").balls
+Invoke-RestMethod -Method Post -Uri "$api/matches/demo/ask" -ContentType 'application/json' -Body '{"question":"Who is the top scorer?"}'
 ```
 
-To enable a provider, follow the [moderation configuration guide](krikbuzz-backend/CHAT.md#moderation-settings). Both the global limit and the relevant feature limit must be positive.
+The [full contract](ARCHITECTURE.md#public-contract) lists signup, login, predictions, leaderboard, chat, questions and admin simulation. The [architecture guide](ARCHITECTURE.md) explains ordering, transaction boundaries and scaling limits.
 
-- **Moderation** sends only borderline messages for review. If no review is available, those messages are blocked.
-- **Generation** shares one allowance for commentary and recaps. It can send player names, delivery facts and innings totals.
-- **Questions** can send unrecognized questions from signed-in fans for classification. The backend computes answers from match data.
+## AI usage log
 
-PostgreSQL tracks daily attempts across instances by UTC date. Failed attempts count, and restarting the backend doesn't reset the database counters. Each process also limits concurrent calls and attempts per minute and rolling 24 hours. Request limits don't guarantee a spending cap.
+### Development assistance
 
-## Live data
+| Tool | Work performed | Verification and limits |
+| --- | --- | --- |
+| OpenAI Codex | Reviewed the implementation against the assignment, suggested deployment steps, ran local checks and prepared the architecture, README and environment template. | Compared routes and configuration with source files. Local test results are listed below. Public deployment and provider behavior remain unverified. |
 
+### Runtime AI
 
-Under Ball-by-Ball, turn on AI commentary to request generated lines for new deliveries. The client sends match, commentary or hidden on its ball socket. Leaving the tab turns commentary off. A single generated line is shared across viewers. Without subscribers the worker saves a local description. Innings recaps remain automatic.
+The backend shares one chat-completions provider across three workloads. To enable it, uncomment the provider settings in the private properties file and set `krikbuzz.moderation.url` to the full HTTPS endpoint, `krikbuzz.moderation.model` to the provider's model name and `krikbuzz.moderation.api-key` when required. Set both `krikbuzz.ai.global-per-day` and the relevant workload limit above zero. The [template](.env.example) lists the equivalent hosted environment variables.
 
-The homepage and match centre start with GET /api/matches/demo/deliveries. This returns both innings of the latest run and a lastSeq cursor, even if the run is still empty. The client opens its ball socket at that cursor. Use Load previous match in Ball-by-Ball to request one earlier run with ?beforeRun=<runNumber>. Back to live restores the current feed without changing the live scoreboard.
+| Workload | Provider input | Default daily limit | Fallback |
+| --- | --- | --- | --- |
+| Moderation | Borderline chat text | `moderation-per-day=25` | Unresolved messages are blocked. |
+| Questions | Signed-in user's question for intent classification | `questions-per-day=0` | Local intent matching and scorecard lookup, or a refusal. |
+| Generation | Recorded innings facts for milestone and final summaries | `generation-per-day=0` | Local summary and recorded highlights. |
 
-Sequences continue across loops. Reconnect at `/ws?matchId=demo&since=42` or fetch `/api/matches/demo/balls?since=42`. Use separate sockets with `&chat=true` or `&leaderboard=true`. The hub and chat limiter run on a single server. See [predictions](krikbuzz-backend/PREDICTIONS.md) and [chat](krikbuzz-backend/CHAT.md).
+The global default is zero. Delivery commentary stays local even when generation is enabled. The worker processes up to four pending deliveries per batch. Viewers share stored lines from `GET /api/matches/demo/commentary?since=0`.
 
-The database queues commentary on insert. The worker processes up to four deliveries per batch. The feed reads the latest 500 completed lines after a sequence and the last innings recap from `GET /api/matches/demo/commentary?since=0`. Ask questions with `POST /api/matches/demo/ask` and JSON `{"question":"Who is the top scorer?"}`. Only the server renders answers from the current match run.
+Admins can inspect daily reservations with `GET /api/admin/ai-usage` or run [Get-AiUsage.ps1](krikbuzz-backend/Get-AiUsage.ps1) against the local database. PostgreSQL counts attempts by UTC day, including failed requests. Restarting the app preserves those counts. These counters measure attempts, not provider billing.
 
-## Tests
+## Tests and live verification
 
-Run `.\Test-AuthPostgres.ps1` from the backend directory on Windows for the isolated PostgreSQL suite. Pass `-PgBin` for a different PostgreSQL binary directory. In frontend run `npm test`, `npm run lint` and `npm run build`.
+Run each block from the repository root. The backend script starts and stops an isolated PostgreSQL instance. If PostgreSQL is installed outside the default PostgreSQL 19 folder, pass `-PgBin` with the path to its `bin` directory.
+
+```powershell
+Set-Location krikbuzz-backend
+.\Test-AuthPostgres.ps1
+```
+
+```powershell
+Set-Location frontend
+npm test
+npm run lint
+npm run build
+```
+
+**Local results on 27 December 2026.** All 32 frontend tests passed, the build succeeded and lint reported one Fast Refresh warning. The 104 backend tests passed before the always-running clock change. A subsequent focused run of `ViewerDemandTest` failed because it expects the simulator to pause without viewers. The full backend suite needs another run after that test is aligned with the always-live requirement.
+
+For a public deployment, serve the React build with a route fallback, forward `/api/*` and WebSocket upgrades at `/ws` to Spring, and run one always-on backend instance. Before submission, open `/matches/demo` in an incognito window, refresh the deep link, verify playback across a disconnect and compare all 50 connected clients against the one-second delivery target. Check both roles, blocked chat, prediction locks and provider-backed features on that same deployment.
