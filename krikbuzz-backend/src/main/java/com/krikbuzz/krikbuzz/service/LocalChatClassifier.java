@@ -41,10 +41,13 @@ final class LocalChatClassifier {
         return best;
     }
 
-    static boolean abusive(String text) {
+    enum Decision { ALLOW, REVIEW, BLOCK }
+
+    static Decision assess(String text) {
         var input = features(text);
-        if (input.isEmpty()) return false;
+        if (input.isEmpty()) return Decision.ALLOW;
         double negative = closest(input, ABUSIVE);
-        return negative >= 0.68 && negative > closest(input, SAFE);
+        if (negative < 0.45 || negative <= closest(input, SAFE)) return Decision.ALLOW;
+        return negative >= 0.68 ? Decision.BLOCK : Decision.REVIEW;
     }
 }

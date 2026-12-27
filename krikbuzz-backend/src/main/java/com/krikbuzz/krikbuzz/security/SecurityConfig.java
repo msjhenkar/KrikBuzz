@@ -34,11 +34,11 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // Public match data is read-only. STOMP still authenticates CONNECT.
                         .requestMatchers(HttpMethod.GET, "/ws").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/matches", "/api/matches/*/balls",
+                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/matches", "/api/matches/*/balls", "/api/matches/*/deliveries", "/api/matches/*/commentary",
                                 "/api/matches/*/leaderboard", "/api/matches/*/chat", "/predictions.html", "/predictions.js", "/chat.js").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/matches/*/predictions", "/api/matches/*/chat").hasRole(Role.FAN.name())
                         .requestMatchers(HttpMethod.POST, "/api/matches/*/simulate").hasRole(Role.ADMIN.name())
-                        .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/matches/*/ask", "/api/auth/signup", "/api/auth/login").permitAll()
                         .requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resource -> resource

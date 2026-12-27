@@ -23,7 +23,6 @@ override it.
 | 404 | Unknown match |
 | 422 | Blocked by moderation |
 | 429 | Rate limit reached. Wait the number of seconds in the Retry-After header. |
-| 503 | Configured model could not provide a valid moderation decision |
 
 The sliding limit is five valid submission attempts per account across all matches
 in ten seconds. Blocked attempts count. Rejected retries do not extend the window.
@@ -55,6 +54,11 @@ new slang and other languages. For LLM moderation, configure these properties in
 the ignored `application-local.properties` or supply them through deployment secrets.
 
 ```properties
+# Explicit opt-in example for up to 25 moderation calls per UTC day
+krikbuzz.ai.global-per-day=25
+krikbuzz.ai.moderation-per-day=25
+krikbuzz.ai.questions-per-day=0
+krikbuzz.ai.generation-per-day=0
 krikbuzz.moderation.url=https://your-provider.example/v1/chat/completions
 krikbuzz.moderation.model=your-model-id
 krikbuzz.moderation.api-key=your-provider-key
@@ -64,10 +68,19 @@ Use the complete URL of an OpenAI-compatible chat completions endpoint. Plain
 HTTP is allowed only on loopback for local models. The key can be omitted for a
 local endpoint that accepts requests without authentication.
 
-In this mode explicit abuse checks still run first. Remaining text goes to the
-configured model as a user message without the account token, user ID or email.
-Only a strict ALLOW response permits publication. BLOCK returns 422. Timeout,
-provider errors and invalid responses return 503 without publishing the text.
+The global limit defaults to zero, disabling all provider calls even with a key.
+Keep it at zero for a free demo. All instances must use the same PostgreSQL
+database and limits. The database counts reservations across workloads by UTC date,
+including failed calls. Each process also limits attempts per rolling 24 hours,
+per minute and concurrently. Request limits do not enforce a currency budget
+or cover other applications using the same provider account.
+
+Only borderline messages reach the model. Without an explicit ALLOW these
+messages return 422, including during outages and quota exhaustion. Local
+decisions can miss abuse or reject benign messages. Chat and question limits
+are 500 and 300 characters respectively. Each call includes only a system
+prompt (768 UTF-8 bytes maximum) and one input (1024 bytes maximum), with
+no history. Oversized inputs skip inference. Byte limits are not token counts.
 
 Run `Test-AuthPostgres.ps1` from the backend directory on Windows for the isolated
 PostgreSQL suite. The tests use the offline classifier and a loopback HTTP stub,

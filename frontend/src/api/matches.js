@@ -24,20 +24,18 @@ export function fetchMatchScore(publicId) {
   })
 }
 
-export function fetchBallHistory(publicId, { after = 0, limit = 50 } = {}) {
-  const params = new URLSearchParams({
-    after: String(after),
-    limit: String(limit),
-  })
-  return apiRequest(`/api/matches/${encodeURIComponent(publicId)}/balls?${params.toString()}`, {
-    auth: false,
+export function fetchRunDeliveries(publicId, { beforeRun, signal } = {}) {
+  const query = beforeRun == null ? '' : '?beforeRun=' + encodeURIComponent(beforeRun)
+  return apiRequest('/api/matches/' + encodeURIComponent(publicId) + '/deliveries' + query, {
+    auth: false, signal,
   })
 }
 
-export function fetchBallsSince(publicId, since = 0) {
+export function fetchBallsSince(publicId, since = 0, signal) {
   const params = new URLSearchParams({ since: String(since) })
   return apiRequest(`/api/matches/${encodeURIComponent(publicId)}/balls?${params.toString()}`, {
     auth: false,
+    signal,
   })
 }
 

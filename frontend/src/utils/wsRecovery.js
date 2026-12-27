@@ -123,3 +123,15 @@ export function buildWsUrl(pathWithQuery, overrideBase = '') {
   url.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   return url.toString()
 }
+
+// Ignore duplicate frames. A new run continues the cursor but starts a clean feed.
+export function appendLiveDelivery(current, ball) {
+  if (ball.seq <= current.lastSeq) return current
+  if (ball.seq !== current.lastSeq + 1) return null
+  return {
+    runId: ball.runId,
+    runNumber: ball.runNumber,
+    lastSeq: ball.seq,
+    balls: ball.runId === current.runId ? [...current.balls, ball] : [ball],
+  }
+}

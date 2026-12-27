@@ -58,6 +58,25 @@ class DemoSimulatorTest {
     }
 
     @Test
+    void publicSnapshotScopesHistoryAndPreservesCursorAcrossRollover() throws Exception {
+        when(outcomes.next(false)).thenReturn(DOT);
+        for (int i = 0; i < 24; i++) simulator.advance(id);
+        String url = "/api/matches/" + id + "/deliveries";
+        var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url);
+        mvc.perform(get).andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastSeq").value(24))
+                .andExpect(jsonPath("$.runNumber").value(2))
+                .andExpect(jsonPath("$.balls").isEmpty());
+        simulator.advance(id);
+        mvc.perform(get).andExpect(jsonPath("$.balls.length()").value(1))
+                .andExpect(jsonPath("$.balls[0].seq").value(25))
+                .andExpect(jsonPath("$.balls[0].runNumber").value(2));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url + "?beforeRun=2"))
+                .andExpect(jsonPath("$.balls.length()").value(24))
+                .andExpect(jsonPath("$.balls[23].inningsNumber").value(2));
+    }
+
+    @Test
     void finalOverBelongsToPreviousRunAndStaleClientCannotPredictNextRun() {
         when(outcomes.next(false)).thenReturn(DOT);
         for (int i = 1; i <= 13; i++) simulator.advance(id);

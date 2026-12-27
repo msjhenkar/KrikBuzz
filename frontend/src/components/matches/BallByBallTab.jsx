@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react'
-import { Info, RefreshCw } from 'lucide-react'
-import { fetchBallHistory } from '../../api/matches'
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { apiRequest } from '../../api/client'
+import { RefreshCw } from 'lucide-react'
+import { fetchRunDeliveries } from '../../api/matches'
 import {
   formatOverBallPosition,
   formatWicketType,
@@ -43,46 +45,67 @@ function describeBall(ball) {
   return parts.join(' · ')
 }
 
-export function BallByBallTab({ publicId, balls }) {
+export function BallByBallTab({ publicId, balls, runNumber, setCommentary }) {
+  const [commentaryOn, setCommentaryOn] = useState(false)
+  useEffect(() => {
+    setCommentary(commentaryOn)
+    return () => setCommentary(false)
+  }, [commentaryOn, setCommentary])
+
   const [filter, setFilter] = useState('all')
   const [showCount, setShowCount] = useState(12)
-  const [restHistory, setRestHistory] = useState([])
+  const [archive, setArchive] = useState(null)
   const [loadingHistory, setLoadingHistory] = useState(false)
   const [historyError, setHistoryError] = useState('')
 
-  const combinedBalls = useMemo(() => {
-    if (restHistory.length === 0) return balls
-    const map = new Map()
-    for (const b of restHistory) map.set(b.seq, b)
-    for (const b of balls) map.set(b.seq, b)
-    return [...map.values()].sort((a, b) => a.seq - b.seq)
-  }, [balls, restHistory])
+  const displayedBalls = archive?.balls ?? balls
+  const displayedRun = archive?.runNumber ?? runNumber
 
   const filteredBalls = useMemo(() => {
-    if (filter === 'all') return combinedBalls
+    if (filter === 'all') return displayedBalls
     if (filter === 'wickets') {
-      return combinedBalls.filter((b) => b.dismissedPlayerId != null || Boolean(b.wicketType))
+      return displayedBalls.filter((b) => b.dismissedPlayerId != null || Boolean(b.wicketType))
     }
     if (filter === 'boundaries') {
-      return combinedBalls.filter((b) => (b.batRuns === 4 || b.batRuns === 6) && !b.wides)
+      return displayedBalls.filter((b) => (b.batRuns === 4 || b.batRuns === 6) && !b.wides)
     }
     if (filter === 'extras') {
-      return combinedBalls.filter((b) => getDeliveryExtras(b) > 0)
+      return displayedBalls.filter((b) => getDeliveryExtras(b) > 0)
     }
-    return combinedBalls
-  }, [combinedBalls, filter])
+    return displayedBalls
+  }, [displayedBalls, filter])
 
   const overGroups = useMemo(() => groupDeliveriesByOver(filteredBalls), [filteredBalls])
   const visibleGroups = overGroups.slice(0, showCount)
 
-  const handleLoadRestSnapshot = async () => {
+  const since = Math.max(0, (visibleGroups.at(-1)?.balls[0]?.seq ?? balls[0]?.seq ?? 1) - 1)
+  const feed = useQuery({
+    queryKey: ['commentary', publicId, since],
+    queryFn: ({ signal }) => apiRequest('/api/matches/' + encodeURIComponent(publicId) +
+      '/commentary?since=' + since, { signal }),
+    enabled: commentaryOn && balls.length > 0,
+    refetchInterval: commentaryOn ? 2000 : false,
+  })
+  const lines = new Map(feed.data?.lines.map((row) => [row.seq, row.commentary]))
+  const recap = feed.data?.recaps[0]
+
+  const showRun = (run) => {
+    setArchive(run)
+    setCommentaryOn(false)
+    setShowCount(12)
+    setFilter('all')
+    setHistoryError('')
+  }
+
+  const loadEarlier = async () => {
     setLoadingHistory(true)
     setHistoryError('')
     try {
-      const firstBatch = await fetchBallHistory(publicId, { after: 0, limit: 100 })
-      setRestHistory(Array.isArray(firstBatch) ? firstBatch : [])
+      const page = await fetchRunDeliveries(publicId, { beforeRun: displayedRun })
+      if (page.runNumber) showRun(page)
+      else setHistoryError('No earlier matches available.')
     } catch (err) {
-      setHistoryError(err?.message || 'Could not retrieve ball history from REST endpoint.')
+      setHistoryError(err?.message || 'Could not load the previous match.')
     } finally {
       setLoadingHistory(false)
     }
@@ -90,6 +113,30 @@ export function BallByBallTab({ publicId, balls }) {
 
   return (
     <div className="space-y-4">
+      {archive ? (
+        <div className="flex items-center justify-between gap-3 rounded-md border border-amber-800 p-3">
+          <p role="status" className="text-sm text-amber-200">
+            Past match #{archive.runId}. The scoreboard above stays live.
+          </p>
+          <Button size="sm" disabled={loadingHistory} onClick={() => showRun(null)}>Back to live</Button>
+        </div>
+      ) : (
+      <div className="flex items-center justify-between gap-3 rounded-md border border-slate-700 p-3">
+        <div>
+          <h3 className="text-sm font-semibold">AI commentary</h3>
+          <p className="text-xs text-slate-400" id="commentary-hint">
+            {commentaryOn ? 'On for new deliveries while you watch this tab.' : 'Showing delivery details only.'}
+          </p>
+        </div>
+        <button type="button" role="switch" aria-checked={commentaryOn}
+          aria-label="AI commentary" aria-describedby="commentary-hint"
+          className={cn('shrink-0 rounded-full px-5 py-2 font-semibold text-sm',
+            commentaryOn ? 'bg-emerald-400 text-slate-950' : 'bg-slate-700 text-white')}
+          onClick={() => setCommentaryOn((value) => !value)}>
+          {commentaryOn ? 'On' : 'Off'}
+        </button>
+      </div>
+      )}
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter deliveries">
@@ -113,25 +160,27 @@ export function BallByBallTab({ publicId, balls }) {
         <Button
           variant="secondary"
           size="sm"
-          onClick={handleLoadRestSnapshot}
-          disabled={loadingHistory}
+          onClick={loadEarlier}
+          disabled={loadingHistory || displayedRun <= 1}
         >
           <RefreshCw className={cn('h-3.5 w-3.5', loadingHistory && 'animate-spin')} aria-hidden="true" />
-          <span>Sync REST History</span>
+          <span>{loadingHistory ? 'Loading...' : displayedRun === 1 ? 'No earlier matches' : 'Load previous match'}</span>
         </Button>
       </div>
 
-      {/* Honest AI Commentary status note */}
-      <StateNotice
-        compact
-        tone="neutral"
-        icon={Info}
-        title="Structured delivery feed active"
-        description="Live backend DeliveryResponse payloads do not yet include AI commentary text (commentaries table exists in V5 migration without a public endpoint)."
-      />
+      {commentaryOn && recap && (
+        <aside className="rounded-md border border-emerald-800 bg-emerald-950/30 p-4 text-sm">
+          <h3 className="font-bold text-emerald-300">Last completed innings</h3>
+          <p className="my-2">{recap.summary}</p>
+          <ul className="flex gap-4 flex-wrap text-xs text-slate-300">
+            {recap.highlights.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </aside>
+      )}
+      {commentaryOn && feed.isError && <p role="status">Commentary unavailable. Showing delivery details.</p>}
 
       {historyError && (
-        <p className="text-xs text-[#FF6B6B]">{historyError}</p>
+        <p role="alert" className="text-xs text-[#FF6B6B]">{historyError}</p>
       )}
 
       {/* Legend */}
@@ -175,7 +224,7 @@ export function BallByBallTab({ publicId, balls }) {
               <header className="px-4 py-2.5 border-b border-[#1E2D42] bg-[#0D1726] flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-3 flex-wrap">
                   <span className="text-xs font-bold text-[#F8FAFC] tabular">
-                    Over {group.overNumber}
+                    Innings {group.balls[0].inningsNumber} &middot; Over {group.overNumber}
                   </span>
                   <div className="flex items-center gap-1 flex-wrap">
                     {group.balls.map((b) => (
@@ -210,8 +259,8 @@ export function BallByBallTab({ publicId, balls }) {
                         </span>
                         <DeliveryBadge ball={ball} />
                         <div className="min-w-0">
-                          <p className="text-sm text-[#F8FAFC] font-medium truncate">
-                            {describeBall(ball)}
+                          <p className="text-sm text-[#F8FAFC] font-medium break-words">
+                            {(commentaryOn && lines.get(ball.seq)) || describeBall(ball)}
                           </p>
                           <p className="text-[11px] text-[#64748B] tabular">
                             Seq #{ball.seq} · {total} run{total === 1 ? '' : 's'}

@@ -10,6 +10,9 @@ import org.springframework.data.repository.Repository;
 public interface BallRepository extends Repository<Ball, Long> {
     Ball save(Ball ball);
 
+    @EntityGraph(attributePaths = {"over.innings.matchRun"})
+    List<Ball> findByOver_Innings_MatchRun_IdOrderBySeqAsc(Long runId);
+
     @EntityGraph(attributePaths = {"over", "striker", "nonStriker", "bowler", "dismissedPlayer"})
     List<Ball> findByOver_Innings_IdOrderBySeqAsc(Long inningsId);
 

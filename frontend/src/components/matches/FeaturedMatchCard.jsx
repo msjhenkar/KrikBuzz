@@ -18,6 +18,7 @@ export function FeaturedMatchCard({ match }) {
   const publicId = match?.publicId || 'demo'
   const { balls, status: streamStatus, reconnectAttempt, reconnectNow } = useBallStream(publicId, {
     enabled: Boolean(match),
+    preview: true,
   })
 
   const derived = deriveLiveStateFromBalls(balls, {
@@ -51,7 +52,7 @@ export function FeaturedMatchCard({ match }) {
       <div className="px-4 sm:px-6 py-3 border-b border-[#1E2D42] bg-[#0D1726] flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2.5">
           <Badge tone="live" dot pulse>
-            Live Now
+            Demo preview
           </Badge>
           <span className="text-xs font-medium text-[#94A3B8]">
             {match?.format || 'T20'} · {match?.oversPerInnings || 20} Overs · Featured Demo Match
@@ -150,7 +151,7 @@ export function FeaturedMatchCard({ match }) {
               <p className="text-xs text-[#64748B]">
                 {streamStatus === 'connecting'
                   ? 'Connecting to live ball stream…'
-                  : 'Waiting for the next delivery.'}
+                  : 'Open the match to start the demo.'}
               </p>
             )}
           </div>
@@ -158,7 +159,7 @@ export function FeaturedMatchCard({ match }) {
           <div className="flex flex-wrap items-center gap-2.5">
             <Link to={`/matches/${publicId}`} className="flex-1 sm:flex-initial">
               <Button variant="primary" size="lg" className="w-full sm:w-auto">
-                <span>View Match</span>
+                <span>Watch demo</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
             </Link>

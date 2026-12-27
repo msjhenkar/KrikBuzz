@@ -9,10 +9,12 @@ import java.util.*;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.json.JsonMapper;
 
-import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static com.krikbuzz.krikbuzz.service.AiQuota.Work;
 
 @Component
 public class ChatModerator {
@@ -38,10 +40,22 @@ public class ChatModerator {
     private final String key;
     private final HttpClient client;
 
-    public ChatModerator(JsonMapper json,
+    private final AiQuota quota;
+    private final AiBudget moderation;
+    private final AiBudget generation;
+    private final AiBudget questions;
+
+    public ChatModerator(JsonMapper json, AiQuota quota,
             @Value("${krikbuzz.moderation.url:}") String url,
             @Value("${krikbuzz.moderation.model:}") String model,
-            @Value("${krikbuzz.moderation.api-key:}") String key) {
+            @Value("${krikbuzz.moderation.api-key:}") String key,
+            @Value("${krikbuzz.ai.moderation-per-day:25}") int moderationLimit,
+            @Value("${krikbuzz.ai.generation-per-day:0}") int generationLimit,
+            @Value("${krikbuzz.ai.questions-per-day:0}") int questionLimit) {
+        this.quota = quota;
+        moderation = new AiBudget(moderationLimit, 30);
+        generation = new AiBudget(generationLimit, 30);
+        questions = new AiBudget(questionLimit, 10);
         this.json = json;
         this.model = model;
         this.key = key;
@@ -58,9 +72,14 @@ public class ChatModerator {
     }
 
     public boolean blocked(String text) {
+        if (text.length() > 500) return true;
         String normalized = normalize(text);
         if (ABUSE.matcher(normalized).find() || DISGUISED.matcher(normalized).find()) return true;
-        return client == null ? LocalChatClassifier.abusive(normalized) : classify(text);
+        return switch (LocalChatClassifier.assess(normalized)) {
+            case ALLOW -> false;
+            case BLOCK -> true;
+            case REVIEW -> !"ALLOW".equals(request(Work.MODERATION, moderation, PROMPT, text));
+        };
     }
 
     static String normalize(String text) {
@@ -70,28 +89,53 @@ public class ChatModerator {
         return SEPARATOR.matcher(s).replaceAll(" ").strip();
     }
 
-    private boolean classify(String text) {
-        var body = Map.of("model", model, "temperature", 0, "messages", List.of(
-                Map.of("role", "system", "content", PROMPT), Map.of("role", "user", "content", text)));
+    String complete(String prompt, String text) {
+        return request(Work.GENERATION, generation, prompt, text);
+    }
+
+    String questionIntent(String prompt, String text) {
+        return text.length() > 300 ? "" : request(Work.QUESTIONS, questions, prompt, text);
+    }
+
+    private String request(Work work, AiBudget budget, String prompt, String text) {
+        if (client == null || prompt.getBytes(UTF_8).length > 768 || text.getBytes(UTF_8).length > 1024
+                || !budget.acquire()) return "";
+        try {
+            if (!quota.reserve(work, budget.dailyLimit())) return "";
+            return send(prompt, text);
+        } catch (DataAccessException | TransactionException unavailable) {
+            System.getLogger(ChatModerator.class.getName()).log(System.Logger.Level.WARNING,
+                    "AI quota unavailable, skipping provider");
+            return "";
+        } finally {
+            budget.release();
+        }
+    }
+
+    private String send(String prompt, String text) {
+        var body = new HashMap<String,Object>(Map.of("model", model, "temperature", 0, "max_tokens", 128, "messages", List.of(
+                Map.of("role", "system", "content", prompt), Map.of("role", "user", "content", text))));
+        if ("api.groq.com".equals(endpoint.getHost()) && model.startsWith("openai/gpt-oss-")) {
+            body.put("reasoning_effort", "low");
+        }
         try {
             var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(4))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
             if (!key.isBlank()) request.header("Authorization", "Bearer " + key);
             var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() == 200) {
+            if (response.statusCode() != 200) {
+                System.getLogger(ChatModerator.class.getName()).log(System.Logger.Level.WARNING,
+                        "Language model returned HTTP " + response.statusCode());
+            } else {
                 var result = json.readTree(response.body()).path("choices").path(0).path("message").path("content");
-                if (result.isString()) {
-                    String label = result.asString().strip();
-                    if ("BLOCK".equals(label)) return true;
-                    if ("ALLOW".equals(label)) return false;
-                }
+                if (result.isString()) return result.asString().strip();
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (IOException | tools.jackson.core.JacksonException unavailable) {
             // Never expose provider details or publish an unclassified message.
         }
-        throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Chat moderation unavailable");
+        return "";
     }
 }

@@ -39,7 +39,8 @@ public class BallSocketController {
             if (chatStream && cursor == null) since = chat.recentCursor(matchId, 50);
             handshake.doHandshake(new ServletServerHttpRequest(request), new ServletServerHttpResponse(response),
                     socket, Map.of("matchId", matchId, "since", since,
-                            "leaderboard", leaderboard, "chat", chatStream));
+                            "leaderboard", leaderboard, "chat", chatStream,
+                            "preview", Boolean.parseBoolean(request.getParameter("preview"))));
         };
         // Returning null lets the existing STOMP mapping handle bare /ws requests.
         return new SimpleUrlHandlerMapping(Map.of("/ws", connect), -1) {

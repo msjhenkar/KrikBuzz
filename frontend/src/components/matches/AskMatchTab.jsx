@@ -1,15 +1,16 @@
-import { AlertTriangle, Sparkles } from 'lucide-react'
+import { useState } from 'react'
+import { apiRequest } from '../../api/client'
+import { Sparkles } from 'lucide-react'
 import {
   calculateRequiredRunRate,
   calculateRunRate,
   formatRate,
   getMatchSituationText,
 } from '../../utils/cricket'
-import { Badge } from '../ui/Badge'
 
 const EXAMPLE_QUESTIONS = [
   'What is the current match situation?',
-  'What is the required run rate?',
+  'Who is the top scorer?',
   'How did the last over go?',
   'How many wickets are left?',
 ]
@@ -23,6 +24,29 @@ export function AskMatchTab({
   lastSeq,
   matchMeta,
 }) {
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  async function ask(text) {
+    if (!text.trim() || pending) return
+    setQuestion(text)
+    setPending(true)
+    setError('')
+    setAnswer('')
+    try {
+      const result = await apiRequest('/api/matches/' + encodeURIComponent(publicId) + '/ask', {
+        method: 'POST', body: { question: text.trim() },
+      })
+      setAnswer(result.answer)
+    } catch (err) {
+      setError(err.message || 'Could not check the scorecard. Try again.')
+    } finally {
+      setPending(false)
+    }
+  }
+
   const crr = currentInnings ? calculateRunRate(currentInnings.runs, currentInnings.legalBalls) : null
   const rrr =
     currentInnings && currentInnings.target != null
@@ -51,73 +75,41 @@ export function AskMatchTab({
             <div>
               <h2 className="text-base font-bold text-[#F8FAFC]">Ask the Match</h2>
               <p className="text-xs text-[#94A3B8]">
-                Natural-language Q&A grounded in live backend match state
+                Answers use the scorecard at the time you ask.
               </p>
             </div>
           </div>
-          <Badge tone="warning">Backend Endpoint Missing</Badge>
         </div>
-
-        <div className="border border-amber-500/35 bg-amber-500/8 rounded-md p-4 flex items-start gap-3">
-          <AlertTriangle className="h-5 w-5 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="space-y-1.5 text-xs text-[#E2E8F0] leading-relaxed">
-            <p className="font-semibold text-amber-200">
-              AI Q&A endpoint is not yet implemented in krikbuzz-backend
-            </p>
-            <p className="text-[#94A3B8]">
-              An audit of the Spring Boot controllers found auth, matches, scoring, scorecard,
-              predictions, leaderboard, and moderated chat endpoints—plus database tables for{' '}
-              <code className="text-[#F8FAFC]">commentaries</code> and{' '}
-              <code className="text-[#F8FAFC]">innings_summaries</code>—but no REST or WebSocket
-              endpoint for Ask the Match.
-            </p>
-            <p className="text-[#94A3B8]">
-              Per project guidelines, KrikBuzz will not fabricate AI answers or return mock
-              responses. Once the backend exposes an AI match Q&A endpoint (for example{' '}
-              <code className="text-[#F8FAFC]">POST /api/matches/{publicId}/ask</code>), this
-              interface can connect directly to it.
-            </p>
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="kb-ask-input" className="block text-xs font-medium text-[#94A3B8] mb-2">
-            Ask a question (disabled until backend AI endpoint is available)
-          </label>
+        <form onSubmit={(event) => { event.preventDefault(); ask(question) }}>
+          <label className="block text-sm mb-2" htmlFor="match-question">Your question</label>
           <div className="flex gap-2">
-            <input
-              id="kb-ask-input"
-              type="text"
-              disabled
-              placeholder="e.g. What is the required run rate right now?"
-              className="flex-1 h-10 rounded-md border border-[#1E2D42] bg-[#080F19] px-3 text-sm text-[#64748B] cursor-not-allowed"
-            />
-            <button
-              type="button"
-              disabled
-              className="h-10 px-4 rounded-md border border-[#1E2D42] bg-[#162336] text-xs font-semibold text-[#64748B] cursor-not-allowed"
-            >
-              Ask AI
-            </button>
+            <input id="match-question" value={question} maxLength={300} disabled={pending}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder="Who is the top scorer?"
+              className="min-w-0 flex-1 rounded-md border border-slate-600 bg-[#080F19] px-3 py-3" />
+            <button disabled={pending || !question.trim()}
+              className="rounded-md bg-[#00C896] text-slate-950 font-bold px-5 disabled:opacity-50">Ask</button>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 mt-4">
             {EXAMPLE_QUESTIONS.map((q) => (
-              <span
-                key={q}
-                className="rounded border border-[#1E2D42] bg-[#0B1422] px-2.5 py-1 text-[11px] text-[#64748B]"
-              >
+              <button key={q} type="button" disabled={pending} onClick={() => ask(q)}
+                className="text-xs text-slate-200 rounded-full border border-slate-600 hover:border-emerald-400 px-3 py-2">
                 {q}
-              </span>
+              </button>
             ))}
           </div>
-        </div>
+        </form>
+        <p role="status" className="text-emerald-300 text-sm leading-relaxed">
+          {pending ? 'Checking the scorecard...' : answer}
+        </p>
+        {error && <p role="alert" className="text-red-300">{error}</p>}
       </section>
 
       {/* Live grounded context panel */}
       <aside className="lg:col-span-4 border border-[#1E2D42] bg-[#111C2C] rounded-md p-4 space-y-3">
         <h3 className="text-sm font-semibold text-[#F8FAFC]">Verified Live Context</h3>
         <p className="text-xs text-[#94A3B8] leading-relaxed">
-          Real match facts currently streamed from the backend for <code className="text-[#F8FAFC]">{publicId}</code>:
+          Live match <code className="text-[#F8FAFC]">{publicId}</code>:
         </p>
         <dl className="divide-y divide-[#1E2D42] text-xs">
           <div className="py-2 flex justify-between gap-2">

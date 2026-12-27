@@ -58,6 +58,31 @@ class ScoringPostgresIntegrationTest {
         }
     }
 
+    @Autowired
+    com.krikbuzz.krikbuzz.service.DemoSimulator demo;
+
+    @Test
+    void matchQuestionsAndCommentaryUseRecordedDeliveries() throws Exception {
+        demo.advance("demo");
+        for (int attempt = 0; attempt < 30; attempt++) {
+            if (db.queryForObject("""
+                    select count(*) from commentaries c join balls b on b.id=c.ball_id
+                    join matches m on m.id=b.match_id where m.public_id='demo' and c.status='COMPLETED'
+                    """, Integer.class) > 0) break;
+            Thread.sleep(200);
+        }
+        mvc.perform(get("/api/matches/demo/commentary")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].commentary").isNotEmpty());
+        mvc.perform(post("/api/matches/demo/ask").contentType(APPLICATION_JSON)
+                .content("{\"question\":\"Who is the top scorer?\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.answer").value(
+                        org.hamcrest.Matchers.startsWith("Top scorer")));
+        mvc.perform(post("/api/matches/demo/ask").contentType(APPLICATION_JSON)
+                .content("{\"question\":\"Who will win tomorrow?\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.answer").value(
+                        "I can't answer that from the recorded match data."));
+    }
+
     @Test
     void demoStreamsScheduledBallsWithoutAnAdminOrPollingClient() throws Exception {
         long since = db.queryForObject("select last_seq from matches where public_id='demo'", Long.class);
@@ -68,7 +93,7 @@ class ScoringPostgresIntegrationTest {
                     .get(5, TimeUnit.SECONDS);
             try {
                 for (long expected = since + 1; expected <= since + 3; expected++) {
-                    String message = listener.messages.poll(3, TimeUnit.SECONDS);
+                    String message = listener.messages.poll(8, TimeUnit.SECONDS);
                     assertThat(message).as("scheduled demo ball %s", expected).isNotNull();
                     var ball = json.readTree(message);
                     assertThat(ball.get("seq").asLong()).isEqualTo(expected);

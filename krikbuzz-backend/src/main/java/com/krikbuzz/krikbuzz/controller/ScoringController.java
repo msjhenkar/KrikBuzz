@@ -25,6 +25,12 @@ public class ScoringController {
         return scoring.score(publicId);
     }
 
+    @GetMapping("/api/matches/{publicId}/deliveries")
+    public ScoringService.RunDeliveries deliveries(@PathVariable String publicId,
+            @RequestParam(required = false) Long beforeRun) {
+        return scoring.deliveries(publicId, beforeRun);
+    }
+
     public record BallHistory(List<DeliveryResponse> balls) {}
 
     @GetMapping(value = "/api/matches/{publicId}/balls", params = "since")

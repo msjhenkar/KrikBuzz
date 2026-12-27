@@ -19,7 +19,7 @@ class MatchMigrationTest {
                         + "/postgres?currentSchema=" + schema,
                 System.getenv("SPRING_DATASOURCE_USERNAME"), System.getenv("SPRING_DATASOURCE_PASSWORD"));
         var db = new JdbcTemplate(source);
-        Flyway.configure().dataSource(source).schemas(schema).load().migrate();
+        Flyway.configure().dataSource(source).schemas(schema).target("6").load().migrate();
         String delivery = """
                 insert into balls(over_id, striker_id, non_striker_id, bowler_id, bat_runs)
                 select o.id, a.id, b.id, x.id, ? from overs o, players a, players b, players x
@@ -31,7 +31,12 @@ class MatchMigrationTest {
         var existing = Flyway.configure().dataSource(source).schemas(schema)
                 .table("baseline_history").baselineVersion("6").load();
         existing.baseline();
+        assertEquals(3, existing.migrate().migrationsExecuted);
+        assertEquals(0, db.queryForObject("select count(*) from ai_daily_usage", Integer.class));
         existing.validate();
+        assertEquals(77, db.queryForObject("select count(*) from team_players", Integer.class));
+        delivery = delivery.replace("IND 1", "Rishabh Pant").replace("IND 2", "Rohit Sharma")
+                .replace("AUS 1", "Josh Inglis");
         assertEquals(0, existing.migrate().migrationsExecuted);
         assertEquals(1, db.queryForObject("select count(*) from matches", Integer.class));
         db.update(delivery, 1);

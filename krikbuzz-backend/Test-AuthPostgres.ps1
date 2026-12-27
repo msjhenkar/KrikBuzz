@@ -27,6 +27,8 @@ $settings = @{
     SPRING_DATASOURCE_PASSWORD = New-TestSecret
     JWT_SECRET = New-TestSecret
     SPRING_CONFIG_LOCATION = 'classpath:/application.properties'
+    # Never use developer credentials or spend provider quota in database tests.
+    SPRING_APPLICATION_JSON = '{"krikbuzz.moderation.url":"","krikbuzz.moderation.model":"","krikbuzz.moderation.api-key":""}'
     KRIKBUZZ_SIMULATOR_ENABLED = 'false'
     KRIKBUZZ_AUTH_TEST_PORT = "$port"
 }

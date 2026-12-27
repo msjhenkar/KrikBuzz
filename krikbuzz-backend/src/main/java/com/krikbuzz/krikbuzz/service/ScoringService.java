@@ -37,6 +37,22 @@ public class ScoringService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Match run not found")));
     }
 
+    public record RunDeliveries(long runId, long runNumber, long lastSeq, List<DeliveryResponse> balls) {}
+
+    // Repeatable read keeps the cursor consistent with the deliveries, including
+    // the instant after rollover when the new run has no deliveries yet.
+    public RunDeliveries deliveries(String publicId, Long beforeRun) {
+        Match match = find(publicId);
+        var selected = beforeRun == null ? runs.findFirstByMatch_IdOrderByRunNumberDesc(match.getId())
+                : runs.findFirstByMatch_IdAndRunNumberLessThanOrderByRunNumberDesc(match.getId(), beforeRun);
+        if (selected.isEmpty()) return new RunDeliveries(0, 0, match.getLastSeq(), List.of());
+        MatchRun run = selected.get();
+        var rows = balls.findByOver_Innings_MatchRun_IdOrderBySeqAsc(run.getId()).stream()
+                .map(DeliveryResponse::from).toList();
+        long cursor = beforeRun == null ? match.getLastSeq() : rows.isEmpty() ? 0 : rows.getLast().seq();
+        return new RunDeliveries(run.getId(), run.getRunNumber(), cursor, rows);
+    }
+
     public List<DeliveryResponse> replay(String publicId, long since) {
         if (since < 0) throw new ResponseStatusException(BAD_REQUEST, "Invalid cursor");
         return balls.findByMatchIdAndSeqGreaterThanOrderBySeqAsc(find(publicId).getId(), since)

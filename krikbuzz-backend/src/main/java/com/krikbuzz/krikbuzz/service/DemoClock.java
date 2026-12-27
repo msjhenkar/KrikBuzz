@@ -13,8 +13,10 @@ import org.springframework.stereotype.Component;
 public class DemoClock {
     private final DemoSimulator simulator;
 
+    private final com.krikbuzz.krikbuzz.realtime.BallSocket audience;
+
     @Scheduled(fixedRate = 2000)
     public void tick() {
-        simulator.advance("demo");
+        if (audience.hasViewer("demo")) simulator.advance("demo");
     }
 }

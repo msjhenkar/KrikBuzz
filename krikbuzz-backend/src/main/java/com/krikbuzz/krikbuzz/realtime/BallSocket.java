@@ -40,6 +40,29 @@ public class BallSocket extends TextWebSocketHandler {
         fans.remove(session.getId());
     }
 
+    private enum View { HIDDEN, MATCH, COMMENTARY }
+
+    @Override
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+        Fan fan = fans.get(session.getId());
+        if (fan == null || !fan.viewer) return;
+        switch (message.getPayload()) {
+            case "hidden" -> fan.view = View.HIDDEN;
+            case "match" -> fan.view = View.MATCH;
+            case "commentary" -> fan.view = View.COMMENTARY;
+        }
+    }
+
+    public boolean hasViewer(String match) {
+        return fans.values().stream().anyMatch(fan -> fan.match.equals(match)
+                && fan.view != View.HIDDEN && fan.session.isOpen());
+    }
+
+    public boolean wantsCommentary(String match) {
+        return fans.values().stream().anyMatch(fan -> fan.match.equals(match)
+                && fan.view == View.COMMENTARY && fan.session.isOpen());
+    }
+
     @TransactionalEventListener
     public synchronized void committed(ScoreChanged change) {
         var update = new Update();
@@ -79,6 +102,8 @@ public class BallSocket extends TextWebSocketHandler {
         final boolean chatStream;
         final AtomicReference<Update> pending = new AtomicReference<>();
         final AtomicBoolean writing = new AtomicBoolean();
+        final boolean viewer;
+        volatile View view;
         long cursor;
 
         Fan(WebSocketSession session) {
@@ -86,6 +111,8 @@ public class BallSocket extends TextWebSocketHandler {
             chatStream = Boolean.TRUE.equals(session.getAttributes().get("chat"));
             leaderboard = Boolean.TRUE.equals(session.getAttributes().get("leaderboard"));
             match = (String) session.getAttributes().get("matchId");
+            viewer = !chatStream && !leaderboard && !Boolean.TRUE.equals(session.getAttributes().get("preview"));
+            view = viewer ? View.MATCH : View.HIDDEN;
             cursor = (long) session.getAttributes().get("since");
         }
 

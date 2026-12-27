@@ -313,7 +313,7 @@ export function deriveLiveStateFromBalls(balls, { oversPerInnings = 20, matchPub
   let previousInnings = null
   let currentInnings = null
 
-  if (prevId != null && orderedIds.length % 2 === 0) {
+  if (prevId != null && (balls.at(-1).inningsNumber ?? (orderedIds.length % 2 || 2)) === 2) {
     previousInnings = summarize(prevId, 1, null, 'completed')
     const target = previousInnings ? previousInnings.runs + 1 : null
     currentInnings = summarize(latestId, 2, target, 'live')
@@ -340,7 +340,7 @@ export function deriveLiveStateFromBalls(balls, { oversPerInnings = 20, matchPub
     previousInnings,
     currentInnings,
     freeHit,
-    runIndex: Math.ceil(orderedIds.length / 2),
+    runIndex: lastBall.runNumber ?? Math.ceil(orderedIds.length / 2),
   }
 }
 
@@ -372,4 +372,15 @@ export function getMatchSituationText({ currentInnings, previousInnings, batting
   }
 
   return `${battingName || 'Batting side'} batting first${currentInnings.freeHit ? ' · Free hit next ball' : ''}.`
+}
+
+// Keep the header on one snapshot across signed-in and guest tabs.
+export function selectLiveScore(stream, snapshot) {
+  if (stream.lastSeq > 0 && stream.lastSeq >= (snapshot?.lastSeq ?? 0)) return stream
+  if (!snapshot?.innings?.length) return stream
+  return {
+    currentInnings: snapshot.innings.at(-1),
+    previousInnings: snapshot.innings.at(-2) ?? null,
+    lastSeq: snapshot.lastSeq,
+  }
 }

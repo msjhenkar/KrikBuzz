@@ -1,3 +1,4 @@
+import { selectLiveScore } from '../utils/cricket'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -135,13 +136,9 @@ export function MatchCentrePage() {
     [ballStream.balls, matchMeta?.oversPerInnings, publicId]
   )
 
-  const authScoreInnings = matchScoreQuery.data?.innings || []
-  const currentInnings =
-    (authScoreInnings.length > 0 ? authScoreInnings[authScoreInnings.length - 1] : null) ||
-    derived.currentInnings
-  const previousInnings =
-    (authScoreInnings.length >= 2 ? authScoreInnings[authScoreInnings.length - 2] : null) ||
-    derived.previousInnings
+  const { currentInnings, previousInnings, lastSeq } = selectLiveScore(
+    derived, isAuthenticated ? matchScoreQuery.data : null
+  )
 
   const scorecardInnings = scorecardQuery.data?.innings || []
   const homeTeam = resolveTeamMeta(publicId, matchMeta?.homeTeamId, true, scorecardInnings)
@@ -152,7 +149,6 @@ export function MatchCentrePage() {
     return ballStream.balls.filter((b) => b.inningsId === currentInnings.inningsId)
   }, [ballStream.balls, currentInnings?.inningsId])
 
-  const lastSeq = Math.max(ballStream.lastSeq || 0, matchScoreQuery.data?.lastSeq || 0)
 
   return (
     <div>
@@ -251,7 +247,8 @@ export function MatchCentrePage() {
         )}
 
         {activeTab === 'balls' && (
-          <BallByBallTab publicId={publicId} balls={ballStream.balls} />
+          <BallByBallTab key={publicId} publicId={publicId} balls={ballStream.balls}
+            runNumber={ballStream.runNumber} setCommentary={ballStream.setCommentary} />
         )}
 
         {activeTab === 'predictions' && (
@@ -286,7 +283,7 @@ export function MatchCentrePage() {
         )}
 
         {activeTab === 'ask' && (
-          <AskMatchTab
+          <AskMatchTab key={publicId}
             publicId={publicId}
             homeTeam={homeTeam}
             awayTeam={awayTeam}
