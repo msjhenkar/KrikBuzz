@@ -17,11 +17,13 @@ FROM maven:3.9-eclipse-temurin-21 AS backend
 
 WORKDIR /app
 
+COPY settings.xml /app/settings.xml
+
 COPY krikbuzz-backend/pom.xml ./
 
 COPY krikbuzz-backend/src ./src
 
-RUN mvn -B -ntp clean package -DskipTests
+RUN mvn -s /app/settings.xml -B -ntp clean package -DskipTests
 
 
 # Stage 3: Obtain Caddy reverse proxy
