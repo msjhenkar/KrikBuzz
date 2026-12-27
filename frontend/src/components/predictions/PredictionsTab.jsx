@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertCircle, CheckCircle2, Lock, ShieldAlert, Target } from 'lucide-react'
-import { submitPrediction } from '../../api/predictions'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { fetchMyPrediction, submitPrediction } from '../../api/predictions'
 import { useAuth } from '../../context/AuthContext'
 import {
   PREDICTION_BUCKETS,
@@ -22,7 +23,17 @@ const MATRIX = [
 export function PredictionsTab({ publicId, board, streamStatus, reconnectAttempt, onReconnect }) {
   const { user, isAuthenticated, openAuthModal } = useAuth()
   const [submitting, setSubmitting] = useState(false)
-  const [submittedPick, setSubmittedPick] = useState(null)
+  const queryClient = useQueryClient()
+  const pickKey = ['myPrediction', publicId, user?.id, board?.runId, board?.next?.innings, board?.next?.over]
+  const checkPick = isAuthenticated && user?.role === 'FAN' && Boolean(board?.next)
+  const savedPick = useQuery({
+    queryKey: pickKey,
+    queryFn: () => fetchMyPrediction(publicId, board),
+    enabled: checkPick,
+    retry: 1,
+    staleTime: 0,
+  })
+  const submittedPick = savedPick.data
   const [recentPicks, setRecentPicks] = useState([])
   const [feedback, setFeedback] = useState(null)
 
@@ -34,7 +45,6 @@ export function PredictionsTab({ publicId, board, streamStatus, reconnectAttempt
 
   // Clear user-specific pick cache on logout or account switch
   useEffect(() => {
-    setSubmittedPick(null)
     setRecentPicks([])
     setFeedback(null)
   }, [user?.id])
@@ -45,6 +55,8 @@ export function PredictionsTab({ publicId, board, streamStatus, reconnectAttempt
     pick: submittedPick,
     isConnected: streamStatus === 'live',
     isSubmitting: submitting,
+    checkingPick: checkPick && savedPick.isFetching,
+    pickError: checkPick && savedPick.isError,
   })
 
   const handleSelectBucket = async (bucketId) => {
@@ -63,7 +75,7 @@ export function PredictionsTab({ publicId, board, streamStatus, reconnectAttempt
         bucket: bucketId,
         runId: board.runId,
       })
-      setSubmittedPick(receipt)
+      queryClient.setQueryData(pickKey, receipt)
       setRecentPicks((prev) => [receipt, ...prev].slice(0, 8))
       setFeedback({
         type: 'success',
@@ -74,13 +86,7 @@ export function PredictionsTab({ publicId, board, streamStatus, reconnectAttempt
     } catch (err) {
       const classified = classifyPredictionError(err)
       if (classified.kind === 'duplicate') {
-        setSubmittedPick({
-          id: null,
-          runId: board.runId,
-          innings: board.next.innings,
-          over: board.next.over,
-          bucket: bucketId,
-        })
+        await queryClient.invalidateQueries({ queryKey: pickKey, exact: true })
       }
       if (classified.kind === 'expired_session') {
         openAuthModal('login', classified.message)
@@ -218,6 +224,9 @@ export function PredictionsTab({ publicId, board, streamStatus, reconnectAttempt
             )}
 
             <p className="text-xs text-[#64748B]">{eligibility.reason}</p>
+            {eligibility.state === 'lookup_failed' && (
+              <button type="button" onClick={() => savedPick.refetch()}>Retry prediction lookup</button>
+            )}
           </div>
         </section>
 

@@ -398,6 +398,12 @@ class ScoringPostgresIntegrationTest {
         pick(fan, 1, 2, "6-10").andExpect(status().isCreated())
                 .andExpect(jsonPath("$.over").value(2));
         pick(fan, 1, 2, "11+").andExpect(status().isConflict());
+        var mine = read + "/predictions/me?innings=1&over=2&runId=" + db.queryForObject(
+                "select r.id from match_runs r join matches m on r.match_id=m.id where m.public_id=?", Long.class, id);
+        mvc.perform(get(mine)).andExpect(status().isUnauthorized());
+        mvc.perform(get(mine).header("Authorization", fanToken("Other"))).andExpect(status().isNoContent());
+        mvc.perform(get(mine).header("Authorization", fan)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.bucket").value("6-10")).andExpect(jsonPath("$.over").value(2));
         mvc.perform(get(read + "/leaderboard")).andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
     }

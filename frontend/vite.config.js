@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
     },
     test: {
       environment: 'node',
-      include: ['src/test/**/*.test.js'],
+      include: ['src/test/**/*.test.{js,jsx}'],
     },
   }
 })

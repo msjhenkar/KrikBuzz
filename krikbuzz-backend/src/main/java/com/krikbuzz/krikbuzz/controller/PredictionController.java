@@ -23,6 +23,15 @@ public class PredictionController {
         return predictions.submit(publicId, Long.parseLong(jwt.getSubject()), pick);
     }
 
+    @GetMapping("/predictions/me")
+    public org.springframework.http.ResponseEntity<Receipt> mine(
+            @PathVariable String publicId, @AuthenticationPrincipal Jwt jwt,
+            @RequestParam long runId, @RequestParam int innings, @RequestParam int over) {
+        var pick = predictions.findPick(publicId, Long.parseLong(jwt.getSubject()), runId, innings, over);
+        return pick.map(org.springframework.http.ResponseEntity::ok)
+                .orElseGet(() -> org.springframework.http.ResponseEntity.noContent().build());
+    }
+
     @GetMapping("/leaderboard")
     public List<Standing> leaderboard(@PathVariable String publicId, @RequestParam(required = false) Long runId) {
         return runId == null ? predictions.board(publicId).leaderboard() : predictions.history(publicId, runId);

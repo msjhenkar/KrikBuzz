@@ -32,7 +32,7 @@ export function isPickForTarget(pick, board) {
   )
 }
 
-export function evaluatePredictionEligibility({ board, user, pick, isConnected, isSubmitting }) {
+export function evaluatePredictionEligibility({ board, user, pick, isConnected, isSubmitting, checkingPick, pickError }) {
   if (!board) {
     return {
       canSubmit: false,
@@ -94,6 +94,17 @@ export function evaluatePredictionEligibility({ board, user, pick, isConnected, 
       state: 'locked',
       reason: `Locked in: ${pick.bucket} runs for Innings ${pick.innings}, Over ${pick.over}.`,
       isLocked: true,
+      isGuest: false,
+      isNonFan: false,
+    }
+  }
+
+  if (checkingPick || pickError) {
+    return {
+      canSubmit: false,
+      state: checkingPick ? 'checking' : 'lookup_failed',
+      reason: checkingPick ? 'Checking your saved prediction...' : 'Could not verify your prediction.',
+      isLocked: false,
       isGuest: false,
       isNonFan: false,
     }

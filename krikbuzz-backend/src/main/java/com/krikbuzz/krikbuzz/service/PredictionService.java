@@ -44,6 +44,18 @@ public class PredictionService {
         }, matchId).stream().findFirst().orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Match not found"));
     }
 
+    public java.util.Optional<Receipt> findPick(String matchId, long userId, long runId, int innings, int over) {
+        return db.query("""
+                select p.id, p.bucket from predictions p
+                join overs o on o.id=p.over_id
+                join innings i on i.id=o.innings_id
+                join match_runs r on r.id=i.match_run_id
+                join matches m on m.id=r.match_id
+                where m.public_id=? and p.user_id=? and r.id=? and i.innings_number=? and o.over_number=?
+                """, (rs, n) -> new Receipt(rs.getLong(1), runId, innings, over, rs.getString(2)),
+                matchId, userId, runId, innings, over).stream().findFirst();
+    }
+
     @Transactional
     public Receipt submit(String matchId, long userId, Pick pick) {
         // Fans may submit concurrently. Scoring holds FOR UPDATE on this row, so

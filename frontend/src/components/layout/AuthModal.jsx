@@ -1,10 +1,13 @@
+import { loginDestination } from '../../utils/loginDestination'
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AlertCircle, Lock, X } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { Button } from '../ui/Button'
 
 export function AuthModal() {
   const { authModal, closeAuthModal, login, signup } = useAuth()
+  const navigate = useNavigate()
   const [mode, setMode] = useState(authModal.mode || 'login')
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
@@ -52,14 +55,16 @@ export function AuthModal() {
     if (!validate()) return
     setSubmitting(true)
     try {
+      let signedInUser
       if (isSignup) {
-        await signup({ displayName: displayName.trim(), email: email.trim(), password })
+        signedInUser = await signup({ displayName: displayName.trim(), email: email.trim(), password })
       } else {
-        await login({ email: email.trim(), password })
+        signedInUser = await login({ email: email.trim(), password })
       }
       setDisplayName('')
       setEmail('')
       setPassword('')
+      navigate(loginDestination(signedInUser), { replace: true })
     } catch (err) {
       if (err?.validationErrors && Object.keys(err.validationErrors).length) {
         setFieldErrors(err.validationErrors)
@@ -90,7 +95,7 @@ export function AuthModal() {
               {authModal.reason ||
                 (isSignup
                   ? 'New accounts receive the FAN role for predictions and live chat.'
-                  : 'Tokens are stored securely in memory for this tab session.')}
+                  : 'Refreshing this tab keeps you signed in until your session expires.')}
             </p>
           </div>
           <button
@@ -141,7 +146,7 @@ export function AuthModal() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="fan@example.com"
+              placeholder="you@example.com"
               className="w-full h-9 rounded-md border border-[#2B3E59] bg-[#080F19] px-3 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#00C896] focus:outline-none"
             />
             {fieldErrors.email && (
@@ -174,14 +179,14 @@ export function AuthModal() {
             className="w-full mt-1"
             disabled={submitting}
           >
-            {submitting ? (isSignup ? 'Creating account…' : 'Signing in…') : isSignup ? 'Create account' : 'Sign in'}
+            {submitting ? (isSignup ? 'Creating accountâ€¦' : 'Signing inâ€¦') : isSignup ? 'Create account' : 'Sign in'}
           </Button>
         </form>
 
         <div className="mt-4 pt-4 border-t border-[#1E2D42] flex items-center justify-between text-xs">
           <span className="inline-flex items-center gap-1 text-[#64748B]">
             <Lock className="h-3 w-3" aria-hidden="true" />
-            <span>In-memory JWT</span>
+            <span>Tab session</span>
           </span>
           <button
             type="button"

@@ -72,7 +72,7 @@ export async function apiRequest(path, options = {}) {
   }
 
   if (!response.ok) {
-    if (response.status === 401 && auth && currentToken && !ignoreUnauthorized && onUnauthorizedHandler) {
+    if (response.status === 401 && auth && currentToken && finalHeaders.Authorization === `Bearer ${currentToken}` && !ignoreUnauthorized && onUnauthorizedHandler) {
       onUnauthorizedHandler()
     }
     const message =

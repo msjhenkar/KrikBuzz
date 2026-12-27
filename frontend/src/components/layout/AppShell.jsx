@@ -131,6 +131,21 @@ export function AppShell({ children }) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isAdmin && (
+              <Link
+                to="/admin"
+                className={cn(
+                  'inline-flex items-center gap-1.5 h-8 px-2.5 rounded border text-[11px] font-semibold uppercase tracking-wider transition-colors',
+                  location.pathname.startsWith('/admin')
+                    ? 'border-[#3B82F6] bg-[#3B82F6]/20 text-[#93C5FD]'
+                    : 'border-[#3B82F6]/40 bg-[#3B82F6]/10 text-[#60A5FA] hover:bg-[#3B82F6]/18'
+                )}
+              >
+                <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Admin</span>
+              </Link>
+            )}
+
             <NavLink
               to="/matches/demo"
               className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded border border-[#FF4545]/40 bg-[#FF4545]/10 text-[#FF6B6B] text-[11px] font-semibold uppercase tracking-wider hover:bg-[#FF4545]/18 transition-colors"
@@ -174,9 +189,20 @@ export function AppShell({ children }) {
                       <p className="text-[11px] text-[#94A3B8] truncate">{user.email}</p>
                       <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-[#00C896]">
                         <Shield className="h-3 w-3" aria-hidden="true" />
-                        <span>{user.role} account · in-memory session</span>
+                        <span>{user.role} account · tab session</span>
                       </div>
                     </div>
+                    {isAdmin && (
+                      <Link
+                        to="/admin"
+                        role="menuitem"
+                        onClick={() => setMenuOpen(false)}
+                        className="w-full px-3 py-2 text-left text-xs font-medium text-[#60A5FA] hover:bg-[#162336] flex items-center gap-2 transition-colors"
+                      >
+                        <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Open Admin Console</span>
+                      </Link>
+                    )}
                     <button
                       type="button"
                       role="menuitem"

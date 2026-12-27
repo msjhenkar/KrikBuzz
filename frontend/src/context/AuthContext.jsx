@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchCurrentUser, login as loginApi, signup as signupApi } from '../api/auth'
 import { setAuthToken, setUnauthorizedHandler } from '../api/client'
+import { readSession, saveSession } from '../utils/session'
 import { decodeJwtExpiry } from '../utils/format'
 
 const AuthContext = createContext(null)
@@ -16,7 +17,7 @@ function normalizeUser(raw) {
 }
 
 export function AuthProvider({ children }) {
-  // JWT stays strictly in memory (never localStorage/sessionStorage), matching backend docs.
+  const [restoring, setRestoring] = useState(() => Boolean(readSession()))
   const [token, setToken] = useState(null)
   const [user, setUser] = useState(null)
   const [sessionExpired, setSessionExpired] = useState(false)
@@ -28,6 +29,7 @@ export function AuthProvider({ children }) {
       clearTimeout(expiryTimerRef.current)
       expiryTimerRef.current = null
     }
+    saveSession(null)
     setAuthToken(null)
     setToken(null)
     setUser(null)
@@ -47,6 +49,7 @@ export function AuthProvider({ children }) {
         expiryTimerRef.current = null
       }
 
+      saveSession(nextToken)
       setAuthToken(nextToken)
       setToken(nextToken)
       setUser(nextUser)
@@ -73,6 +76,34 @@ export function AuthProvider({ children }) {
       if (expiryTimerRef.current) clearTimeout(expiryTimerRef.current)
     }
   }, [clearSession])
+
+  useEffect(() => {
+    if (!restoring) return
+    const saved = readSession()
+    if (!saved) {
+      setRestoring(false)
+      return
+    }
+    let active = true
+    setAuthToken(saved)
+    fetchCurrentUser()
+      .then((profile) => {
+        if (active && profile && decodeJwtExpiry(saved) > Date.now()) {
+          applySession({ token: saved, user: profile })
+        } else if (active) {
+          clearSession({ expired: true })
+        }
+      })
+      .catch((error) => {
+        if (!active) return
+        if (error.status === 401 || error.status === 403) clearSession({ expired: true })
+        else setAuthToken(null)
+      })
+      .finally(() => {
+        if (active) setRestoring(false)
+      })
+    return () => { active = false }
+  }, [restoring, applySession, clearSession])
 
   const login = useCallback(
     async ({ email, password }) => {
@@ -154,6 +185,7 @@ export function AuthProvider({ children }) {
     ]
   )
 
+  if (restoring) return <div role="status">Restoring session...</div>
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

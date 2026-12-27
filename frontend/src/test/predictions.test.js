@@ -6,6 +6,15 @@ import {
   getBucketForRuns,
 } from '../utils/predictions'
 
+it('blocks picks until lookup succeeds and locks only the saved over', () => {
+  const state = { board: { runId: 7, next: { innings: 1, over: 2 } }, user: { role: 'FAN' }, isConnected: true }
+  expect(evaluatePredictionEligibility({ ...state, checkingPick: true }).canSubmit).toBe(false)
+  expect(evaluatePredictionEligibility({ ...state, pickError: true }).canSubmit).toBe(false)
+  const pick = { runId: 7, innings: 1, over: 2, bucket: '6-10' }
+  expect(evaluatePredictionEligibility({ ...state, pick }).reason).toContain('6-10')
+  expect(evaluatePredictionEligibility({ ...state, pick: { ...pick, over: 1 } }).canSubmit).toBe(true)
+})
+
 describe('prediction scoring and eligibility rules', () => {
   it('maps over run totals to the correct bucket', () => {
     expect(getBucketForRuns(0)).toBe('0-5')
