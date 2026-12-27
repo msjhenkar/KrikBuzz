@@ -1,0 +1,23 @@
+{
+    auto_https off
+    admin off
+}
+
+:{$PORT:10000} {
+
+    encode gzip
+
+    @backend path /api/* /ws /ws/*
+
+    handle @backend {
+        reverse_proxy 127.0.0.1:8080 {
+            header_up X-Forwarded-Proto https
+        }
+    }
+
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+}

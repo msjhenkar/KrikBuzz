@@ -1,0 +1,43 @@
+# Version control
+.git
+.githooks
+
+# IDE
+.idea
+.vscode
+*.iml
+
+# Frontend dependencies and builds
+**/node_modules
+**/dist
+**/dist-ssr
+**/.vite
+
+# Backend builds
+**/target
+**/build
+
+# Environment variables and credentials
+.env
+.env.*
+**/.env
+**/.env.*
+
+**/application-local.properties
+**/application-local.yml
+**/application-local.yaml
+
+# Private keys
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+
+# Logs and coverage
+**/*.log
+**/logs
+**/coverage
+
+# Operating system files
+**/.DS_Store
+**/Thumbs.db
